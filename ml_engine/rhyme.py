@@ -73,6 +73,7 @@ def check_pantun(lines: list[str]) -> dict:
 
 
 def split_lines(pembayang: str, maksud: str) -> list[str]:
-    """Pantun is stored as 'baris 1 / baris 2' for pembayang and for maksud."""
-    parts = [p.strip() for p in f"{pembayang} / {maksud}".split("/")]
-    return [p for p in parts if p]
+    """Split into verse lines. Lines may be separated by a newline or by ' / '."""
+    text = f"{pembayang or ''}\n{maksud or ''}"
+    parts = re.split(r"\s*(?:/|\r?\n)\s*", text)
+    return [p.strip() for p in parts if p.strip()]
