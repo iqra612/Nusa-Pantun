@@ -1,5 +1,6 @@
 """Shared engine and session state for all pages."""
 import os
+import subprocess
 from pathlib import Path
 
 import pandas as pd
@@ -38,6 +39,16 @@ def run_search(query: str, k: int = 20) -> dict:
         sel=result["results"][0]["id"] if result["results"] else None,
     )
     return result
+
+
+@st.cache_data
+def app_version() -> str:
+    """Short git commit of the code that is running, so a stale copy is easy to spot."""
+    try:
+        out = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True, timeout=3)
+        return out.stdout.strip() or "tidak diketahui"
+    except Exception:
+        return "tidak diketahui"
 
 
 def saved_ids() -> list[int]:

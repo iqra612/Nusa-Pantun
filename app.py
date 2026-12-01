@@ -6,10 +6,11 @@ load_dotenv()
 st.set_page_config(page_title="PIRS | Khazanah Pantun Melayu", page_icon=":material/auto_stories:", layout="wide")
 
 from ui import theme  # noqa: E402  (must come after set_page_config)
-from ui.state import get_engine  # noqa: E402
+from ui.state import app_version, get_engine, saved_ids  # noqa: E402
 
 theme.inject_css()
 theme.sidebar_brand(f"Prototaip. {get_engine().mode()['corpus']} pantun dalam koleksi.")
+st.sidebar.caption(f"Disimpan: {len(saved_ids())} pantun. Versi: {app_version()}")
 
 pages = {
     "": [
