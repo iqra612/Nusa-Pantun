@@ -38,6 +38,20 @@ feedback = Table(
     Column('ts', DateTime), Column('search_id', Integer),
     Column('pantun_id', Integer), Column('helpful', Boolean),
 )
+users = Table(
+    'users', meta,
+    Column('id', Integer, primary_key=True, autoincrement=True),
+    Column('username', String(80), unique=True, nullable=False),
+    Column('password_hash', String(300), nullable=False),
+    Column('role', String(30), nullable=False),
+    Column('active', Boolean, default=True), Column('created_at', DateTime),
+)
+audit_log = Table(
+    'audit_log', meta,
+    Column('id', Integer, primary_key=True, autoincrement=True),
+    Column('ts', DateTime), Column('username', String(80)), Column('role', String(30)),
+    Column('action', String(60)), Column('target', String(200)), Column('detail', Text),
+)
 _engine = None
 
 
@@ -370,6 +384,76 @@ def log_feedback(search_id: int | None, pantun_id: int, helpful: bool) -> None:
     with get_engine().begin() as con:
         con.execute(insert(feedback).values(ts=_now(), search_id=search_id,
                                             pantun_id=pantun_id, helpful=helpful))
+
+
+def update_tema(updates: dict[int, str]) -> int:
+    """Set the tema of pantun. `updates` maps pantun id to a comma-separated tema string."""
+    with get_engine().begin() as con:
+        for pid, tema in updates.items():
+            con.execute(update(pantun).where(pantun.c.id == int(pid)).values(tema=_clean(tema)))
+    return len(updates)
+
+
+def plan_changes(before: pd.DataFrame, edited: pd.DataFrame, can_verify: bool, can_delete: bool):
+    """Work out what an admin edit may change, whatever the browser sent.
+
+    `before` and `edited` have columns id and verified; `edited` also has delete.
+    Returns (changes, verified_ids, deleted_ids). `changes` is ready for apply_changes().
+    A role without permission cannot change verified flags or delete: those edits are dropped.
+    """
+    was = before.set_index('id')['verified'].astype(bool)
+    now = edited.set_index('id')
+    ids = [int(i) for i in now.index if int(i) in was.index]
+    verified_ids = [i for i in ids if can_verify and bool(now.loc[i, 'verified']) != bool(was.loc[i])]
+    deleted_ids = [i for i in ids if can_delete and bool(now.loc[i, 'delete'])]
+    changes = pd.DataFrame({
+        'id': ids,
+        'verified': [bool(now.loc[i, 'verified']) if can_verify else bool(was.loc[i]) for i in ids],
+        'delete': [i in set(deleted_ids) for i in ids],
+    })
+    return changes, verified_ids, deleted_ids
+
+
+def audit_ids(ids, limit: int = 50) -> str:
+    """Format pantun ids for the audit log target column, for example '3,7,12' or '1,2,...(80 total)'."""
+    ordered = sorted(int(i) for i in ids)
+    text = ','.join(str(i) for i in ordered[:limit])
+    return text + f',...({len(ordered)} total)' if len(ordered) > limit else text
+
+
+def log_audit(username: str, role: str, action: str, target: str = '', detail: str = '') -> None:
+    """Record who did what in the admin area. Never pass passwords or hashes in `detail`."""
+    with get_engine().begin() as con:
+        con.execute(insert(audit_log).values(ts=_now(), username=username[:80], role=role[:30],
+                                             action=action[:60], target=str(target)[:200], detail=detail[:2000]))
+
+
+def recent_audit(limit: int = 200) -> pd.DataFrame:
+    with get_engine().connect() as con:
+        return pd.read_sql(select(audit_log).order_by(audit_log.c.id.desc()).limit(limit), con)
+
+
+def create_user(username: str, password_hash: str, role: str) -> None:
+    with get_engine().begin() as con:
+        con.execute(insert(users).values(username=username.strip(), password_hash=password_hash,
+                                         role=role, active=True, created_at=_now()))
+
+
+def get_user(username: str) -> dict | None:
+    with get_engine().connect() as con:
+        row = con.execute(select(users).where(users.c.username == username.strip())).mappings().first()
+    return dict(row) if row else None
+
+
+def list_users() -> pd.DataFrame:
+    with get_engine().connect() as con:
+        return pd.read_sql(select(users.c.id, users.c.username, users.c.role, users.c.active,
+                                  users.c.created_at).order_by(users.c.id), con)
+
+
+def set_user_active(username: str, active: bool) -> None:
+    with get_engine().begin() as con:
+        con.execute(update(users).where(users.c.username == username).values(active=bool(active)))
 
 
 def usage_stats() -> dict:

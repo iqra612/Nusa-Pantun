@@ -1,3 +1,6 @@
+import os
+import time
+
 import pandas as pd
 import streamlit as st
 
@@ -5,7 +8,11 @@ from database import auth, db
 from ml_engine.evaluate import cross_validate
 from ml_engine.lexicon import THEMES
 from ml_engine.rhyme import check_pantun, split_lines
+from ml_engine.tagging import suggest_for_untagged
 from ui import state as S
+
+MAX_FAILED_LOGINS = 5
+LOCKOUT_SECONDS = 30
 
 st.title("Pentadbir")
 
@@ -15,112 +22,251 @@ if not auth.admin_configured():
     st.code('python -m database.auth "kata-laluan-anda"', language="bash")
     st.stop()
 
-if not st.session_state.get("is_admin"):
+# ---- login ------------------------------------------------------------------------------------
+user = st.session_state.get("user")
+if not user:
+    locked_until = st.session_state.get("login_locked_until", 0.0)
+    if time.time() < locked_until:
+        st.error(f"Terlalu banyak cubaan gagal. Cuba lagi dalam {int(locked_until - time.time()) + 1} saat.")
+        st.stop()
     with st.form("login", border=True):
-        user = st.text_input("Nama pengguna")
+        name = st.text_input("Nama pengguna")
         pw = st.text_input("Kata laluan", type="password")
         if st.form_submit_button("Log masuk", type="primary"):
-            if auth.check_admin(user, pw):
-                st.session_state["is_admin"] = True
+            found = auth.login(name, pw)
+            if found:
+                st.session_state["user"] = found
+                st.session_state["failed_logins"] = 0
+                db.log_audit(found["username"], found["role"], "login")
                 st.rerun()
             else:
+                st.session_state["failed_logins"] = st.session_state.get("failed_logins", 0) + 1
+                if st.session_state["failed_logins"] >= MAX_FAILED_LOGINS:
+                    st.session_state["login_locked_until"] = time.time() + LOCKOUT_SECONDS
+                    st.session_state["failed_logins"] = 0
                 st.error("Nama pengguna atau kata laluan tidak betul.")
     st.stop()
 
+role = user["role"]
+actor = user["username"]
+
+
+def audit(action: str, target: str = "", detail: str = "") -> None:
+    db.log_audit(actor, role, action, target, detail)
+
+
 top = st.columns([5, 1])
-top[0].caption("Anda log masuk sebagai pentadbir.")
+top[0].caption(f"Log masuk sebagai {actor} ({auth.ROLES[role]['label']}).")
 if top[1].button("Log keluar"):
-    st.session_state["is_admin"] = False
+    audit("logout")
+    st.session_state["user"] = None
     st.rerun()
 
-tab_add, tab_manage, tab_perf, tab_use = st.tabs(["Tambah pantun", "Urus data", "Prestasi", "Penggunaan"])
+# ---- tabs shown depend on the role -------------------------------------------------------------
+wanted = [
+    ("add", "Tambah pantun", auth.can(role, "add") or auth.can(role, "import")),
+    ("manage", "Urus data", auth.can(role, "verify") or auth.can(role, "delete")),
+    ("tag", "Cadangan tema", auth.can(role, "tag")),
+    ("perf", "Prestasi", auth.can(role, "evaluate")),
+    ("use", "Penggunaan", auth.can(role, "usage")),
+    ("users", "Pengguna", auth.can(role, "users")),
+    ("audit", "Log audit", auth.can(role, "audit")),
+]
+shown = [(key, label) for key, label, ok in wanted if ok]
+tabs = dict(zip([k for k, _ in shown], st.tabs([label for _, label in shown])))
 
-with tab_add:
-    with st.form("add_pantun"):
-        tajuk = st.text_input("Tajuk")
-        lines = [st.text_input(f"Baris {i}") for i in range(1, 5)]
-        makna = st.text_area("Maksud dalam bahasa mudah", height=80)
-        c1, c2 = st.columns(2)
-        tema = c1.multiselect("Tema", THEMES)
-        era = c2.selectbox("Era", ["Tradisional", "Kontemporari"])
-        sumber = st.text_input("Sumber")
-        lesen = st.text_input("Lesen atau kebenaran")
-        verified = st.checkbox("Disahkan oleh pakar bahasa")
-        submitted = st.form_submit_button("Tambah pantun", type="primary")
-    if submitted:
-        chk = check_pantun(lines)
-        if not chk["complete"] or not tajuk.strip():
-            st.error("Isi tajuk dan keempat-empat baris.")
-        else:
-            db.add_pantun({"tajuk": tajuk, "pembayang": f"{lines[0]} / {lines[1]}", "maksud": f"{lines[2]} / {lines[3]}",
-                           "makna": makna, "tema": ",".join(tema), "era": era, "sumber": sumber, "lesen": lesen}, verified)
-            S.refresh_engine()
-            st.success(f"Pantun ditambah. {chk['rhyme_label']}; suku kata {chk['syllables']}.")
-            if chk["structure_score"] < 1 or chk["rhyme_score"] < 0.95:
-                st.warning("Struktur tidak sepenuhnya mengikut pola a-b-a-b dan 8 hingga 12 suku kata. Semak semula.")
-
-    st.subheader("Import CSV")
-    st.caption("Lajur wajib: pembayang, maksud (gunakan ' / ' antara dua baris). Pilihan: tajuk, makna, tema, era, sumber, lesen.")
-    up = st.file_uploader("Fail CSV", type="csv")
-    if up is not None:
-        try:
-            df = pd.read_csv(up)
-        except Exception as exc:
-            st.error(f"Fail tidak dapat dibaca: {exc}")
-            df = None
-        if df is not None:
-            if not {"pembayang", "maksud"} <= set(df.columns):
-                st.error("Lajur pembayang dan maksud diperlukan.")
-            else:
-                chk = [check_pantun(split_lines(str(r.pembayang), str(r.maksud))) for r in df.itertuples()]
-                prev = df.assign(rima=[c["rhyme_label"] for c in chk], suku_kata=[c["syllables"] for c in chk])
-                st.dataframe(prev, width="stretch")
-                if st.button("Import sebagai belum disahkan"):
-                    n = db.bulk_add(df)
+if "add" in tabs:
+    with tabs["add"]:
+        if auth.can(role, "add"):
+            with st.form("add_pantun"):
+                tajuk = st.text_input("Tajuk")
+                lines = [st.text_input(f"Baris {i}") for i in range(1, 5)]
+                makna = st.text_area("Maksud dalam bahasa mudah", height=80)
+                c1, c2 = st.columns(2)
+                tema = c1.multiselect("Tema", THEMES)
+                era = c2.selectbox("Era", ["Tradisional", "Kontemporari"])
+                sumber = st.text_input("Sumber")
+                lesen = st.text_input("Lesen atau kebenaran")
+                verified = st.checkbox("Disahkan oleh pakar bahasa", disabled=not auth.can(role, "verify"))
+                submitted = st.form_submit_button("Tambah pantun", type="primary")
+            if submitted:
+                chk = check_pantun(lines)
+                if not chk["complete"] or not tajuk.strip():
+                    st.error("Isi tajuk dan keempat-empat baris.")
+                else:
+                    new_id = db.add_pantun(
+                        {"tajuk": tajuk, "pembayang": f"{lines[0]} / {lines[1]}", "maksud": f"{lines[2]} / {lines[3]}",
+                         "makna": makna, "tema": ",".join(tema), "era": era, "sumber": sumber, "lesen": lesen},
+                        verified and auth.can(role, "verify"))
+                    audit("add_pantun", str(new_id), tajuk[:100])
                     S.refresh_engine()
-                    st.success(f"{n} pantun diimport. Sahkan di tab Urus data supaya muncul dalam carian.")
+                    st.success(f"Pantun ditambah. {chk['rhyme_label']}; suku kata {chk['syllables']}.")
+                    if chk["structure_score"] < 1 or chk["rhyme_score"] < 0.95:
+                        st.warning("Struktur tidak sepenuhnya mengikut pola a-b-a-b dan 8 hingga 12 suku kata. "
+                                   "Semak semula.")
 
-with tab_manage:
-    full = db.load_pantun(verified_only=False)
-    view = full[["id", "tajuk", "tema", "era", "sumber", "lesen", "verified"]].assign(delete=False)
-    edited = st.data_editor(view, hide_index=True, width="stretch",
-                            disabled=["id", "tajuk", "tema", "era", "sumber", "lesen"], key="manage_editor")
-    st.caption("Hanya pantun yang disahkan muncul dalam carian dan koleksi.")
-    if st.button("Simpan perubahan", type="primary"):
-        db.apply_changes(edited[["id", "verified", "delete"]])
-        S.refresh_engine()
-        st.success("Perubahan disimpan dan indeks dibina semula.")
-        st.rerun()
-    if st.button("Bina semula indeks"):
-        S.refresh_engine()
-        st.success("Indeks akan dibina semula pada carian seterusnya.")
+        if auth.can(role, "import"):
+            st.subheader("Import CSV")
+            st.caption("Lajur wajib: pembayang, maksud (gunakan ' / ' antara dua baris). "
+                       "Pilihan: tajuk, makna, tema, era, sumber, lesen.")
+            up = st.file_uploader("Fail CSV", type="csv")
+            if up is not None:
+                try:
+                    df = pd.read_csv(up)
+                except Exception as exc:
+                    st.error(f"Fail tidak dapat dibaca: {exc}")
+                    df = None
+                if df is not None:
+                    if not {"pembayang", "maksud"} <= set(df.columns):
+                        st.error("Lajur pembayang dan maksud diperlukan.")
+                    else:
+                        chk = [check_pantun(split_lines(str(r.pembayang), str(r.maksud))) for r in df.itertuples()]
+                        prev = df.assign(rima=[c["rhyme_label"] for c in chk],
+                                         suku_kata=[c["syllables"] for c in chk])
+                        st.dataframe(prev, width="stretch")
+                        if st.button("Import sebagai belum disahkan"):
+                            n = db.bulk_add(df)
+                            audit("import_csv", up.name[:100], f"{n} pantun")
+                            S.refresh_engine()
+                            st.success(f"{n} pantun diimport. Sahkan di tab Urus data supaya muncul dalam carian.")
 
-with tab_perf:
-    st.write("Penilaian menggunakan pengesahan silang mengikut query: model dilatih pada sebahagian query dan diuji pada query "
-             "yang tidak pernah dilihat. Garis dasar ialah kesamaan TF-IDF sahaja.")
-    rel = S.load_relevance()
-    if rel is None:
-        st.info("Letakkan data/relevance_seed.csv (query_id, query, pantun_id, relevance 0-2) untuk menjalankan penilaian.")
-    elif st.button("Jalankan penilaian"):
-        with st.spinner("Menilai..."):
-            res = cross_validate(db.load_pantun(), rel)
-        st.table(pd.DataFrame({
-            "Kaedah": ["TF-IDF sahaja (garis dasar)", "PIRS (LightGBM)"],
-            f"Precision@{res['k']}": [res["baseline"]["precision"], res["model"]["precision"]],
-            f"NDCG@{res['k']}": [res["baseline"]["ndcg"], res["model"]["ndcg"]],
-        }).round(3))
-        st.caption(f"{res['n_queries']} query. Label relevansi contoh dalam prototaip ini dibuat sendiri, jadi angka ini "
-                   "bukan bukti prestasi. Gunakan label daripada pakar bahasa untuk laporan sebenar.")
+if "manage" in tabs:
+    with tabs["manage"]:
+        can_verify, can_delete = auth.can(role, "verify"), auth.can(role, "delete")
+        full = db.load_pantun(verified_only=False)
+        view = full[["id", "tajuk", "tema", "era", "sumber", "lesen", "verified"]].assign(delete=False)
+        locked = ["id", "tajuk", "tema", "era", "sumber", "lesen"]
+        if not can_verify:
+            locked.append("verified")
+        if not can_delete:
+            locked.append("delete")
+        edited = st.data_editor(view, hide_index=True, width="stretch", disabled=locked, key="manage_editor")
+        st.caption("Hanya pantun yang disahkan muncul dalam carian dan koleksi.")
+        if st.button("Simpan perubahan", type="primary"):
+            changes, verified_now, deleted_now = db.plan_changes(full, edited, can_verify, can_delete)
+            db.apply_changes(changes)
+            if verified_now:
+                audit("verify", db.audit_ids(verified_now), f"{len(verified_now)} pantun diubah")
+            if deleted_now:
+                audit("delete", db.audit_ids(deleted_now), f"{len(deleted_now)} pantun dipadam")
+            S.refresh_engine()
+            st.success("Perubahan disimpan dan indeks dibina semula.")
+            st.rerun()
+        if st.button("Bina semula indeks"):
+            audit("rebuild_index")
+            S.refresh_engine()
+            st.success("Indeks akan dibina semula pada carian seterusnya.")
 
-with tab_use:
-    s = db.usage_stats()
-    m1, m2, m3, m4 = st.columns(4)
-    m1.metric("Jumlah carian", s["searches"])
-    m2.metric(f"Carian berjaya (padanan teratas ≥ {db.SUCCESS_PCT:.0f}%)", s["successful"])
-    m3.metric("Purata masa (ms)", f"{s['avg_latency_ms']:.0f}")
-    m4.metric("Penjelasan membantu", "-" if s["helpful_rate"] is None else f"{s['helpful_rate'] * 100:.0f}%")
-    if len(s["per_day"]):
-        st.bar_chart(s["per_day"].set_index("day"))
-    st.dataframe(s["log"].tail(200), width="stretch", hide_index=True)
-    st.download_button("Muat turun log carian (CSV)", s["log"].to_csv(index=False).encode("utf-8"), "search_log.csv", "text/csv")
-    st.caption("Log hanya menyimpan ayat carian, masa dan skor. Tiada pengenalan pengguna.")
+if "tag" in tabs:
+    with tabs["tag"]:
+        st.write("Cadangan tema untuk pantun yang belum ada tema. Cadangan dibuat daripada senarai perkataan tema dan "
+                 "hanya panduan. Semak setiap satu sebelum menerima.")
+        full = db.load_pantun(verified_only=False)
+        sug = suggest_for_untagged(full)
+        if sug.empty:
+            st.info("Tiada cadangan. Semua pantun sudah ada tema, atau tiada perkataan tema yang sepadan.")
+        else:
+            info = full.set_index("id")[["pembayang", "maksud"]].apply(lambda col: col.str.replace("\n", " / "))
+            table = sug.join(info, on="id").sort_values("score", ascending=False).head(200)
+            table.insert(0, "terima", False)
+            table = table[["terima", "id", "pembayang", "maksud", "suggested", "words", "score"]]
+            st.caption(f"{len(sug)} pantun mempunyai cadangan. Menunjukkan 200 yang paling yakin. "
+                       f"Tema yang dibenarkan: {', '.join(THEMES)}.")
+            picked = st.data_editor(table, hide_index=True, width="stretch", key="tag_editor",
+                                    disabled=["id", "pembayang", "maksud", "words", "score"],
+                                    column_config={"suggested": st.column_config.TextColumn("tema (boleh diubah)")})
+            if st.button("Simpan tema yang diterima", type="primary"):
+                chosen = picked[picked["terima"]]
+                updates, bad = {}, []
+                for r in chosen.itertuples():
+                    themes = [t.strip().lower() for t in str(r.suggested).split(",") if t.strip()]
+                    if themes and all(t in THEMES for t in themes):
+                        updates[int(r.id)] = ",".join(dict.fromkeys(themes))
+                    else:
+                        bad.append(int(r.id))
+                if bad:
+                    st.error(f"Tema tidak sah untuk pantun {bad[:10]}. Gunakan hanya: {', '.join(THEMES)}.")
+                elif not updates:
+                    st.info("Tiada baris dipilih.")
+                else:
+                    db.update_tema(updates)
+                    audit("tag", db.audit_ids(updates), f"{len(updates)} pantun diberi tema")
+                    S.refresh_engine()
+                    st.success(f"{len(updates)} pantun diberi tema.")
+                    st.rerun()
+
+if "perf" in tabs:
+    with tabs["perf"]:
+        st.write("Penilaian menggunakan pengesahan silang mengikut query: model dilatih pada sebahagian query dan diuji "
+                 "pada query yang tidak pernah dilihat. Garis dasar ialah kesamaan TF-IDF sahaja.")
+        st.caption("Dalam pengujian dengan 23 query, melatih penyusun menjadi lebih buruk daripada tidak melatih. "
+                   "Lihat docs/SEARCH_QUALITY.md. Untuk mengukur kualiti carian sekarang, jalankan "
+                   "python -m ml_engine.run_eval --dense")
+        rel = S.load_relevance()
+        if rel is None:
+            st.info("Letakkan data/relevance_seed.csv (query, pantun_id, relevance 0-2) untuk menjalankan penilaian latihan.")
+        elif st.button("Jalankan penilaian"):
+            with st.spinner("Menilai..."):
+                res = cross_validate(db.load_pantun(), rel)
+            st.table(pd.DataFrame({
+                "Kaedah": ["TF-IDF sahaja (garis dasar)", "PIRS (dilatih)"],
+                f"Precision@{res['k']}": [res["baseline"]["precision"], res["model"]["precision"]],
+                f"NDCG@{res['k']}": [res["baseline"]["ndcg"], res["model"]["ndcg"]],
+            }).round(3))
+            st.caption(f"{res['n_queries']} query. Gunakan label daripada pakar bahasa untuk laporan sebenar.")
+
+if "use" in tabs:
+    with tabs["use"]:
+        s = db.usage_stats()
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("Jumlah carian", s["searches"])
+        m2.metric(f"Carian berjaya (padanan teratas ≥ {db.SUCCESS_PCT:.0f}%)", s["successful"])
+        m3.metric("Purata masa (ms)", f"{s['avg_latency_ms']:.0f}")
+        m4.metric("Penjelasan membantu", "-" if s["helpful_rate"] is None else f"{s['helpful_rate'] * 100:.0f}%")
+        if len(s["per_day"]):
+            st.bar_chart(s["per_day"].set_index("day"))
+        st.dataframe(s["log"].tail(200), width="stretch", hide_index=True)
+        st.download_button("Muat turun log carian (CSV)", s["log"].to_csv(index=False).encode("utf-8"),
+                           "search_log.csv", "text/csv")
+        st.caption("Log hanya menyimpan ayat carian, masa dan skor. Tiada pengenalan pengguna.")
+
+if "users" in tabs:
+    with tabs["users"]:
+        st.write("Akaun pemilik ditetapkan dalam fail .env dan sentiasa pentadbir. Akaun lain disimpan dalam pangkalan data.")
+        st.table(pd.DataFrame({"Peranan": [v["label"] for v in auth.ROLES.values()],
+                               "Boleh": [", ".join(sorted(v["can"])) for v in auth.ROLES.values()]}))
+        st.dataframe(db.list_users(), hide_index=True, width="stretch")
+        with st.form("new_user", clear_on_submit=True):
+            new_name = st.text_input("Nama pengguna baharu")
+            new_pw = st.text_input("Kata laluan", type="password")
+            new_role = st.selectbox("Peranan", list(auth.ROLES), format_func=lambda r: auth.ROLES[r]["label"])
+            if st.form_submit_button("Cipta pengguna", type="primary"):
+                name = new_name.strip()
+                problem = auth.password_problem(new_pw)
+                if not name:
+                    st.error("Isi nama pengguna.")
+                elif problem:
+                    st.error(problem)
+                elif name == os.environ.get("PIRS_ADMIN_USER", "admin") or db.get_user(name):
+                    st.error("Nama pengguna itu sudah digunakan.")
+                else:
+                    db.create_user(name, auth.hash_password(new_pw), new_role)
+                    audit("create_user", name, new_role)
+                    st.success(f"Pengguna {name} dicipta.")
+                    st.rerun()
+        st.subheader("Nyahaktif atau aktifkan semula")
+        existing = db.list_users()
+        if len(existing):
+            pick = st.selectbox("Pengguna", list(existing["username"]))
+            active_now = bool(existing.set_index("username").loc[pick, "active"])
+            if st.button("Nyahaktifkan" if active_now else "Aktifkan semula"):
+                db.set_user_active(pick, not active_now)
+                audit("deactivate_user" if active_now else "activate_user", pick)
+                st.rerun()
+
+if "audit" in tabs:
+    with tabs["audit"]:
+        log = db.recent_audit(500)
+        st.caption("500 tindakan terkini. Log tidak menyimpan kata laluan.")
+        st.dataframe(log, hide_index=True, width="stretch")
+        st.download_button("Muat turun log audit (CSV)", log.to_csv(index=False).encode("utf-8"), "audit_log.csv", "text/csv")

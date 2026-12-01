@@ -1,6 +1,8 @@
-"""Minimal role-based access for the admin area (single admin role).
+"""Role-based access for the admin area.
 
-Set PIRS_ADMIN_USER and PIRS_ADMIN_PASSWORD_HASH in .env. Create a hash with:
+The owner account comes from .env (PIRS_ADMIN_USER and PIRS_ADMIN_PASSWORD_HASH) and always has the
+admin role. It can create more users in the Admin page. Those users are stored in the database with
+one of the roles below. Create a password hash for .env with:
     python -m database.auth "your-password"
 """
 import hashlib
@@ -10,6 +12,20 @@ import secrets
 import sys
 
 ITERATIONS = 200_000
+MIN_PASSWORD_LENGTH = 8
+
+# What each role may do. Actions: add (one pantun), import (CSV), verify (publish / unpublish),
+# delete, tag (set tema), usage (usage figures), evaluate (quality measurement), users, audit.
+ROLES = {
+    "admin": {"label": "Pentadbir",
+              "can": {"add", "import", "verify", "delete", "tag", "usage", "evaluate", "users", "audit"}},
+    "kurator": {"label": "Kurator", "can": {"verify", "tag", "usage"}},
+    "pemuat_naik": {"label": "Pemuat naik", "can": {"add", "import"}},
+}
+
+
+def can(role: str | None, action: str) -> bool:
+    return action in ROLES.get(role or "", {}).get("can", set())
 
 
 def hash_password(password: str, salt: str | None = None) -> str:
@@ -27,15 +43,51 @@ def verify_password(password: str, stored: str) -> bool:
         return False
 
 
-def admin_configured() -> bool:
+def owner_configured() -> bool:
     return bool(os.getenv("PIRS_ADMIN_PASSWORD_HASH"))
 
 
+def admin_configured() -> bool:
+    """True when somebody can log in: the .env owner, or at least one active database user."""
+    if owner_configured():
+        return True
+    try:
+        from . import db
+
+        users = db.list_users()
+        return bool(len(users) and users["active"].any())
+    except Exception:
+        return False
+
+
 def check_admin(username: str, password: str) -> bool:
-    if not admin_configured():
+    """Check the .env owner account only."""
+    if not owner_configured():
         return False
     user_ok = hmac.compare_digest(username, os.getenv("PIRS_ADMIN_USER", "admin"))
     return verify_password(password, os.environ["PIRS_ADMIN_PASSWORD_HASH"]) and user_ok
+
+
+def login(username: str, password: str) -> dict | None:
+    """Return {"username", "role"} for a valid login, else None. The owner is checked first."""
+    username = (username or "").strip()
+    if not username or not password:
+        return None
+    if check_admin(username, password):
+        return {"username": username, "role": "admin"}
+    from . import db
+
+    user = db.get_user(username)
+    if user and user["active"] and user["role"] in ROLES and verify_password(password, user["password_hash"]):
+        return {"username": user["username"], "role": user["role"]}
+    return None
+
+
+def password_problem(password: str) -> str | None:
+    """A message in Malay when the password is too weak, else None."""
+    if len(password) < MIN_PASSWORD_LENGTH:
+        return f"Kata laluan mesti sekurang-kurangnya {MIN_PASSWORD_LENGTH} aksara."
+    return None
 
 
 if __name__ == "__main__":
