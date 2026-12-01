@@ -1,127 +1,165 @@
 # INTERFACE CONTRACT — PIRS
 
-This document is the source of truth for interfaces between team modules.
+This document is the source of truth for interfaces between team modules. Version 0.2 describes the code as it is on `main`. Version 0.1 described a plan that was not built.
 
 - **Owner:** Iqra Izz (Project Manager & Lead Systems Analyst)
 - **Schema implementer:** Muhaimin (`database/`)
-- **Function implementer:** Aidil Haqkim (`ml_engine/`)
+- **Engine implementer:** Aidil Haqkim (`ml_engine/`)
 - **Consumers:** Muhammad Nabil (`ui/`, `pages/`)
 
 **Change rule:** Any change to this file goes through a PR. All owners and consumers listed above must approve it before merging.
 
 ---
 
-## 1. PostgreSQL `pantuns` table
+## 1. Database
 
-Owned by `database/`. Schema is created by a migration script in `database/`.
+Owned by `database/`. Defined with SQLAlchemy in `database/db.py`. The default backend is SQLite at `data/pirs.db`. PostgreSQL is used when `PIRS_DB_URL` is set. Tables are created by `init_db()`.
 
-```sql
-CREATE TABLE pantuns (
-    id            SERIAL PRIMARY KEY,
-    pantun_code   VARCHAR(20)  UNIQUE NOT NULL,   -- e.g. 'PNT-000001'
-    baris_1       TEXT         NOT NULL,           -- pembayang line 1
-    baris_2       TEXT         NOT NULL,           -- pembayang line 2
-    baris_3       TEXT         NOT NULL,           -- maksud line 1
-    baris_4       TEXT         NOT NULL,           -- maksud line 2
-    pembayang     TEXT         NOT NULL,           -- baris_1 || ' ' || baris_2 (denormalised for display)
-    maksud        TEXT         NOT NULL,           -- baris_3 || ' ' || baris_4 (denormalised for display)
-    full_text     TEXT         NOT NULL,           -- all four lines joined with newline
-    tema          VARCHAR(100),                    -- theme / mood, e.g. 'cinta', 'kesedihan'
-    zaman         VARCHAR(50),                     -- era, e.g. 'Klasik', 'Moden'
-    tags          TEXT[]       NOT NULL DEFAULT '{}',
-    sumber        TEXT,                            -- source reference
-    is_verified   BOOLEAN      NOT NULL DEFAULT FALSE,  -- curated by Admin
-    created_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
-    updated_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW()
-);
+### 1.1 `pantun` table
 
-CREATE INDEX idx_pantuns_tema  ON pantuns (tema);
-CREATE INDEX idx_pantuns_zaman ON pantuns (zaman);
-CREATE INDEX idx_pantuns_tags  ON pantuns USING GIN (tags);
+```
+id          INTEGER  PRIMARY KEY (autoincrement)
+tajuk       VARCHAR(200)   -- title
+pembayang   TEXT     NOT NULL   -- opening lines, joined with newlines
+maksud      TEXT     NOT NULL   -- closing lines, joined with newlines
+makna       TEXT               -- plain-language meaning (Maksud interpretation)
+tema        VARCHAR(200)       -- comma-separated themes, e.g. "rindu, cinta"
+era         VARCHAR(60)        -- e.g. "Klasik", "Moden"
+sumber      VARCHAR(300)       -- source reference
+lesen       VARCHAR(200)       -- licence
+verified    BOOLEAN            -- curated by Admin; the search uses verified rows only
+created_at  DATETIME
 ```
 
-### Field rules
+Field rules:
 
 | Field | Rule |
 |---|---|
-| `pantun_code` | Unique, never reused. |
-| `baris_1`–`baris_4` | Stored as written. No trailing punctuation normalisation. |
-| `pembayang`, `maksud`, `full_text` | Derived from `baris_*`. Written by the database layer on insert and update. |
-| `tema`, `zaman` | Values come from controlled lists managed in the Admin Portal. |
-| `tags` | Lowercase, trimmed strings. |
+| `pembayang`, `maksud` | Stored as written, with lines joined by newlines. The engine splits them into four lines. |
+| `tema` | Comma-separated. The engine splits on commas. |
+| `verified` | `load_pantun()` returns only verified rows by default. |
+| Text fields | Cleaned by `_clean()`: lists are joined, `NaN` becomes an empty string, values are trimmed. |
+
+### 1.2 `search_log` table
+
+```
+id, ts, query (TEXT, max 500 chars), n_results, top_pct, latency_ms
+```
+
+### 1.3 `feedback` table
+
+```
+id, ts, search_id, pantun_id, helpful (BOOLEAN)
+```
+
+### 1.4 Database functions (`database/db.py`)
+
+| Function | Purpose |
+|---|---|
+| `init_db(seed=True)` | Create tables. If `pantun` is empty, import `data/Dataset/`. |
+| `load_pantun(verified_only=True) -> DataFrame` | Read the corpus for the engine. |
+| `add_pantun(record, verified=False) -> int` | Insert one row and return its id. |
+| `bulk_add(df, verified=False) -> int` | Insert many rows. |
+| `apply_changes(edited_df)` | Admin edits: set `verified`, or delete rows where `delete` is true. |
+| `log_search(query, n_results, top_pct, latency_ms) -> int` | Record a search and return its id. |
+| `log_feedback(search_id, pantun_id, helpful)` | Record a helpful or not-helpful vote. |
+| `usage_stats() -> dict` | Totals for the Admin dashboard. |
+| `database_info() -> dict` | Counts of total, verified, and unverified rows. |
+
+### 1.5 Dataset import
+
+`init_db()` reads `data/Dataset/` on first run. Supported formats are `.csv`, `.tsv`, `.xlsx`, `.xls`, `.json`, `.jsonl`, and `.parquet`. Rows that cannot be used are written to `data/pantun_import_review.csv`.
 
 ---
 
-## 2. `search_pantun()` function
+## 2. Search engine
 
-Owned by `ml_engine/`. Module path: `ml_engine/search.py`.
+Owned by `ml_engine/`. The public class is `PantunEngine`, in `ml_engine/pipeline.py`. It is exported from `ml_engine/__init__.py`.
 
 ```python
-def search_pantun(
-    query: str,
-    filters: dict | None = None,
-    top_k: int = 10,
-) -> dict:
-    ...
+from ml_engine import PantunEngine
+
+engine = PantunEngine(df, rel=None, use_dense=True)
+result = engine.search(query, k=5, tema=None, era=None)
 ```
+
+- `df`: the DataFrame returned by `database.db.load_pantun()`.
+- `rel`: optional relevance labels, used to train the ranker. Format is set by `ml_engine/`.
+- `use_dense`: `False` uses TF-IDF only and skips the Sentence-BERT model.
+
+The app builds the engine once per process through `ui/state.get_engine()`.
 
 ### 2.1 Input
 
-| Parameter | Type | Required | Rules |
-|---|---|---|---|
-| `query` | `str` | yes | 1 to 500 characters after stripping whitespace. Natural-language sentence, mood, emotion, or keywords. |
-| `filters` | `dict \| None` | no | Optional keys below. Unknown keys raise `ValueError`. |
-| `filters["tema"]` | `str` | no | Exact match on `pantuns.tema`. |
-| `filters["zaman"]` | `str` | no | Exact match on `pantuns.zaman`. |
-| `filters["tags"]` | `list[str]` | no | Match pantun having all listed tags. |
-| `top_k` | `int` | no | 1 to 50. Default 10. |
+| Parameter | Type | Rules |
+|---|---|---|
+| `query` | `str` | Natural-language sentence, mood, or keywords. The engine tokenises it. |
+| `k` | `int` | Number of results to return. Default 5. The UI requests 20. |
+| `tema` | `str \| None` | Keep only pantun whose `tema` list contains this value. |
+| `era` | `str \| None` | Keep only pantun whose `era` equals this value. |
 
 ### 2.2 Output
 
-Returns a plain `dict` (JSON-serialisable, no custom classes).
+`search()` returns a plain `dict`.
 
 ```python
 {
-    "query": "rindu pada kekasih",          # echoed, stripped
-    "total_matches": 37,                    # candidates passing filters, before top_k
+    "query": "saya rindu seseorang",
+    "tokens": ["rindu", "seseorang"],
+    "themes_detected": ["rindu"],
     "results": [
         {
-            "rank": 1,                      # 1-based
-            "pantun_id": 412,               # pantuns.id
-            "pantun_code": "PNT-000412",
-            "pembayang": "Pergi ke pasar membeli padi ...",
-            "maksud": "Hati rindu tak terubat lagi ...",
-            "full_text": "Pergi ke pasar ...\nMembeli padi ...\nHati rindu ...\nTak terubat lagi ...",
-            "tema": "cinta",
-            "zaman": "Klasik",
-            "match_percent": 87.4,          # float, 0.0 to 100.0, rounded to 1 decimal
-            "shap": [                       # feature contributions, sorted by abs(contribution) desc
-                {"feature": "semantic_similarity", "contribution": 0.31},
-                {"feature": "keyword_overlap",     "contribution": 0.12},
-                {"feature": "theme_match",         "contribution": -0.04}
-            ],
-            "maksud_summary": "Rindu yang sukar diubati ...",   # may be None
+            "rank": 1,
+            "id": 412,                      # pantun.id
+            "tajuk": "...",
+            "lines": ["...", "...", "...", "..."],   # four lines
+            "pembayang": "...",
+            "maksud": "...",
+            "makna": "...",
+            "tema": ["rindu"],              # list, split from the comma-separated field
+            "era": "Klasik",
+            "sumber": "...",
+            "match_pct": 39,                # int, 0 to 100
+            "rhyme_label": "Tiada rima",
+            "syllables": [9, 9, 9, 9],
+            "explanation": {
+                "base_pct": 12.0,           # model baseline, in percent
+                "features": [               # sorted by abs(shap_pct), descending
+                    {"name": "...", "label": "...", "value": 0.4, "shap_pct": 3.2}
+                ],
+                "keywords": [...]           # from Retriever.keyword_contributions()
+            }
         }
     ],
+    "weak": False,                          # True when the top match is below WEAK_MATCH_PCT
+    "mode": {
+        "semantic": "TF-IDF (tanpa embedding)",
+        "ranker": "Linear + SHAP tepat",
+        "corpus": 9764
+    },
+    "latency_ms": 42.0,
+    "error": None                           # set only when the query has no usable words
 }
 ```
 
 ### 2.3 Output rules
 
-- `results` is sorted by `rank` ascending, which is by `match_percent` descending.
-- `match_percent` is derived from the LightGBM relevance score. The mapping is defined in `ml_engine/`.
-- `shap` lists the top features only (maximum 5). Contributions are floats and may be negative.
-- If there are no matches, `results` is `[]` and `total_matches` is `0`. This is not an error.
+- `results` is ordered by `rank`, which follows `match_pct` descending.
+- `weak` is `True` when there are no results or the top `match_pct` is below `WEAK_MATCH_PCT`.
+- An empty or unusable query is not an exception. `results` is `[]` and `error` holds a message in Malay.
+- `mode.ranker` says which ranker is active: `"LightGBM + TreeSHAP"` or `"Linear + SHAP tepat"`.
 
-### 2.4 Errors
+### 2.4 Known gaps (open items)
 
-| Condition | Exception |
-|---|---|
-| `query` empty or longer than 500 characters | `ValueError` |
-| Unknown key in `filters` | `ValueError` |
-| `top_k` outside 1 to 50 | `ValueError` |
-| Database unreachable | `ConnectionError` |
-| Model artifact missing | `FileNotFoundError` |
+These are not yet implemented or not yet working on `main`.
+
+| # | Gap | Owner to decide |
+|---|---|---|
+| 1 | The app expects `data/relevance_seed.csv` to train the ranker. The file is not in the repo, so the linear ranker runs untrained. | Aidil, Muhaimin |
+| 2 | Search quality is weak on the sample query. Top results match imagery words such as "rindu", not meaning. | Aidil |
+| 3 | The 500-character limit is enforced only by the search text boxes (`max_chars=500`). `search()` does not check it, and `search_log` truncates it silently. | Aidil |
+| 4 | Most results show "Tiada rima" (no rhyme), which may be a bug in the rhyme check or the data. | Aidil |
+| 5 | Sentence-BERT is optional and not yet tested end to end. | Aidil |
 
 ---
 
@@ -129,10 +167,16 @@ Returns a plain `dict` (JSON-serialisable, no custom classes).
 
 Defined in `.env.example`. Read with `python-dotenv`.
 
-| Variable | Used by |
-|---|---|
-| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | `database/` |
-| `SECRET_KEY` | `app.py` and `pages/` |
+| Variable | Default | Used by |
+|---|---|---|
+| `PIRS_DB_URL` | empty (SQLite at `data/pirs.db`) | `database/db.py` |
+| `PIRS_USE_DENSE` | `1` | `ui/state.py` (set `0` for TF-IDF only) |
+| `PIRS_EMBED_MODEL` | `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` | `ml_engine/embedder.py` |
+| `PIRS_SUCCESS_PCT` | `50` | `database/db.py` (usage dashboard) |
+| `PIRS_ADMIN_USER` | `admin` | Admin login |
+| `PIRS_ADMIN_PASSWORD_HASH` | empty | Admin login. Create with `python -m database.auth "password"`. |
+
+`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, and `SECRET_KEY` from version 0.1 are not used by the code. They are still listed in `.env.example` and should be removed or updated.
 
 ---
 
@@ -140,4 +184,5 @@ Defined in `.env.example`. Read with `python-dotenv`.
 
 | Version | Date | Change | Approved by |
 |---|---|---|---|
-| 0.1 | 2026-11-20 | Initial draft | Iqra Izz |
+| 0.1 | 2026-11-20 | Initial draft (`pantuns` table and `search_pantun()` plan) | Iqra Izz |
+| 0.2 | 2026-12-01 | Rewritten to match the code on `main`: `pantun` table, `PantunEngine.search()`, and open gaps | Pending: Iqra Izz, Muhaimin, Aidil Haqkim, Muhammad Nabil |
