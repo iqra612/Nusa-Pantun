@@ -1,0 +1,22 @@
+# Local PostgreSQL for PIRS. Start with:  docker compose up -d
+# Then set PIRS_DB_URL in .env (see docs/POSTGRESQL.md).
+services:
+  db:
+    image: postgres:16
+    container_name: pirs-db
+    environment:
+      POSTGRES_DB: pirs
+      POSTGRES_USER: pirs
+      POSTGRES_PASSWORD: ${PIRS_DB_PASSWORD:-pirs_dev_password}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pirs_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pirs -d pirs"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pirs_pgdata:
