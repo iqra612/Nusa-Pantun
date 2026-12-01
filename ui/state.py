@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pandas as pd
 import streamlit as st
+from streamlit.errors import StreamlitPageNotFoundError
 
 from database import db
 from ml_engine import PantunEngine
@@ -51,13 +52,99 @@ def app_version() -> str:
         return "tidak diketahui"
 
 
+READER_KEY = "reader"
+LOGIN_FAIL_LIMIT = 5
+LOGIN_LOCK_SECONDS = 30
+
+
+def current_reader() -> dict | None:
+    """The signed-in reader as {"id", "username"}, or None for a guest."""
+    return st.session_state.get(READER_KEY)
+
+
 def saved_ids() -> list[int]:
+    """Pantun ids saved in this session, oldest first. For a signed-in reader they match the database."""
     return st.session_state.setdefault("saved", [])
 
 
 def toggle_saved(pid: int) -> None:
+    """Save or unsave a pantun. A signed-in reader's change is also written to the database."""
     ids = saved_ids()
-    ids.remove(pid) if pid in ids else ids.append(pid)
+    reader = current_reader()
+    if pid in ids:
+        ids.remove(pid)
+        if reader:
+            db.reader_remove_saved(reader["id"], pid)
+    else:
+        ids.append(pid)
+        if reader:
+            db.reader_add_saved(reader["id"], pid)
+
+
+def restore_saved(pantun_ids) -> int:
+    """Add several pantun to the saved list, for example from a downloaded CSV. Returns how many were new."""
+    ids = saved_ids()
+    reader = current_reader()
+    added = [int(i) for i in dict.fromkeys(pantun_ids) if int(i) not in ids]
+    for pid in added:
+        ids.append(pid)
+        if reader:
+            db.reader_add_saved(reader["id"], pid)
+    return len(added)
+
+
+def sign_in_reader(reader: dict) -> int:
+    """Sign a reader in. Pantun saved as a guest during this visit are moved into the account.
+
+    Returns how many guest saves were added to the account.
+    """
+    guest = list(saved_ids())
+    st.session_state[READER_KEY] = {"id": int(reader["id"]), "username": reader["username"]}
+    stored = db.reader_saved_ids(reader["id"])
+    added = [i for i in guest if i not in stored]
+    for pid in added:
+        db.reader_add_saved(reader["id"], pid)
+    st.session_state["saved"] = stored + added
+    return len(added)
+
+
+def sign_out_reader() -> None:
+    """Sign out and clear everything personal from the session, because library computers are shared."""
+    for key in (READER_KEY, "saved", "feedback_given", "query", "result", "sel", "search_id"):
+        st.session_state.pop(key, None)
+
+
+def page_link(path: str, **kwargs) -> None:
+    """A link to another page. Does nothing when that page is not in the menu (for example when
+    a page is run on its own), instead of stopping the whole page with an error."""
+    try:
+        st.page_link(path, **kwargs)
+    except StreamlitPageNotFoundError:
+        pass
+
+
+def flash(message: str) -> None:
+    """Show a short message on the next page load (a page change would otherwise erase it)."""
+    st.session_state["flash"] = message
+
+
+def login_lock_seconds(form: str) -> int:
+    """Seconds left before another attempt on this form is allowed, or 0."""
+    import time
+
+    left = st.session_state.get(f"{form}_locked_until", 0) - time.time()
+    return int(left) + 1 if left > 0 else 0
+
+
+def note_login_failure(form: str) -> None:
+    """Count a failed attempt. After five in a row the form is locked for 30 seconds."""
+    import time
+
+    key = f"{form}_failures"
+    st.session_state[key] = st.session_state.get(key, 0) + 1
+    if st.session_state[key] >= LOGIN_FAIL_LIMIT:
+        st.session_state[f"{form}_locked_until"] = time.time() + LOGIN_LOCK_SECONDS
+        st.session_state[key] = 0
 
 
 def parse_saved_csv(data: bytes, valid_ids: set[int]) -> tuple[list[int], int]:

@@ -25,5 +25,6 @@ st.markdown(
     "- Peratusan padanan ialah anggaran model, bukan ketepatan atau penilaian sastera.\n"
     "- Penjelasan SHAP menerangkan tingkah laku model, bukan makna budaya pantun.\n"
     "- Koleksi dan label relevansi dalam prototaip ini ialah data contoh. Gantikan dengan koleksi berlesen yang disahkan pakar bahasa.\n"
-    "- Tiada maklumat peribadi pengguna disimpan. Hanya ayat carian, masa dan skor padanan dicatat untuk mengukur prestasi sistem."
+    "- Carian tidak memerlukan akaun. Hanya ayat carian, masa dan skor padanan dicatat untuk mengukur prestasi sistem, tanpa nama pengguna.\n"
+    "- Jika anda mendaftar akaun untuk menyimpan pantun, kami menyimpan nama pengguna, kata laluan dalam bentuk cincangan (bukan teks asal) dan senarai pantun yang anda simpan. Tiada e-mel atau nama sebenar diminta. Anda boleh memadam akaun dan semua simpanan anda pada bila-bila masa di halaman Akaun."
 )

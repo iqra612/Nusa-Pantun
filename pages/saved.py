@@ -18,10 +18,20 @@ with st.expander("Pulihkan simpanan daripada fail"):
         except ValueError as exc:
             st.error(str(exc))
         else:
-            current = S.saved_ids()
-            added = [i for i in restored if i not in current]
-            current.extend(added)
-            st.success(f"{len(added)} pantun dipulihkan." + (f" {ignored} baris diabaikan." if ignored else ""))
+            added = S.restore_saved(restored)
+            st.success(f"{added} pantun dipulihkan." + (f" {ignored} baris diabaikan." if ignored else ""))
+
+reader = S.current_reader()
+if reader is None:
+    st.info("Anda belum log masuk. Pantun yang anda simpan hilang apabila tab ini ditutup. "
+            "Log masuk atau daftar akaun percuma untuk menyimpannya.")
+    c1, c2 = st.columns(2)
+    with c1:
+        S.page_link("pages/login.py", label="Log masuk", icon=":material/login:", width="stretch")
+    with c2:
+        S.page_link("pages/register.py", label="Daftar akaun", icon=":material/person_add:", width="stretch")
+else:
+    st.caption(f"Log masuk sebagai {reader['username']}. Simpanan anda disimpan dalam akaun.")
 
 ids = S.saved_ids()
 saved_rows = [records[i] for i in ids if i in records]  # in the order they were saved
@@ -64,4 +74,5 @@ for r in rows:
 export = pd.DataFrame([{"id": r["id"], "tajuk": r["tajuk"], "pantun": " / ".join(r["lines"]),
                         "tema": ", ".join(r["tema"]), "era": r["era"]} for r in saved_rows])
 st.download_button("Muat turun simpanan (CSV)", export.to_csv(index=False).encode("utf-8"), "pantun_disimpan.csv", "text/csv")
-st.caption("Simpanan hanya disimpan untuk sesi semasa. Muat turun fail CSV, kemudian pulihkan di atas pada lawatan akan datang.")
+if reader is None:
+    st.caption("Muat turun fail CSV, kemudian pulihkan di atas pada lawatan akan datang, atau log masuk untuk menyimpannya dalam akaun.")

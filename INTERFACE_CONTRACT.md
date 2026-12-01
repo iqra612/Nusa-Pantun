@@ -1,6 +1,6 @@
 # INTERFACE CONTRACT — PIRS
 
-This document is the source of truth for interfaces between team modules. Version 0.3 describes the code on the `improve/system-v1` branch. Version 0.1 described a plan that was not built.
+This document is the source of truth for interfaces between team modules. Version 0.4 describes the code on the `feature/reader-accounts` branch. Version 0.1 described a plan that was not built.
 
 - **Owner:** Iqra Izz (Project Manager & Lead Systems Analyst)
 - **Schema implementer:** Muhaimin (`database/`)
@@ -62,6 +62,18 @@ audit_log:  id, ts, username, role, action, target, detail
 - `role` is one of `admin`, `kurator`, `pemuat_naik`. What each role may do is defined in `database/auth.py` (`ROLES`).
 - The owner account comes from `.env` (`PIRS_ADMIN_USER`, `PIRS_ADMIN_PASSWORD_HASH`) and is always an administrator. It is not stored in `users`.
 - Passwords are stored only as PBKDF2 hashes. `audit_log.detail` must never contain a password or a hash.
+
+### 1.4a `readers` and `reader_saved` tables
+
+```
+readers:       id, username (unique, lower case), password_hash, active, created_at, last_login
+reader_saved:  id, reader_id, pantun_id, saved_at   (unique on reader_id + pantun_id)
+```
+
+- Readers are the public users who register to keep a saved list. They are separate from `users` (staff) and have no admin access.
+- Deleting a pantun removes it from every saved list. Deleting a reader removes their saved list.
+- Reader functions: `create_reader`, `get_reader`, `get_reader_by_id`, `touch_reader_login`, `set_reader_password`, `set_reader_active`, `delete_reader`, `list_readers`, `reader_saved_ids`, `reader_add_saved`, `reader_remove_saved`.
+- Login and registration rules live in `database/auth.py`: `register_reader`, `login_reader`, `change_reader_password`, `username_problem`, `password_problem`.
 
 ### 1.5 Database functions (`database/db.py`)
 
@@ -209,3 +221,4 @@ Defined in `.env.example`. Read with `python-dotenv`.
 | 0.1 | 2026-11-20 | Initial draft (`pantuns` table and `search_pantun()` plan) | Iqra Izz |
 | 0.2 | 2026-12-01 | Rewritten to match the code on `main`: `pantun` table, `PantunEngine.search()`, and open gaps | Pending: Iqra Izz, Muhaimin, Aidil Haqkim, Muhammad Nabil |
 | 0.3 | 2026-12-01 | Added users and audit_log tables, roles, new database functions, search quality figures, and updated open items | Pending: Iqra Izz, Muhaimin, Aidil Haqkim, Muhammad Nabil |
+| 0.4 | 2026-12-01 | Added reader accounts: `readers` and `reader_saved` tables and their functions | Pending: Iqra Izz, Muhaimin, Aidil Haqkim, Muhammad Nabil |

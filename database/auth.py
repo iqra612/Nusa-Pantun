@@ -8,11 +8,13 @@ one of the roles below. Create a password hash for .env with:
 import hashlib
 import hmac
 import os
+import re
 import secrets
 import sys
 
 ITERATIONS = 200_000
 MIN_PASSWORD_LENGTH = 8
+MAX_PASSWORD_LENGTH = 128
 
 # What each role may do. Actions: add (one pantun), import (CSV), verify (publish / unpublish),
 # delete, tag (set tema), usage (usage figures), evaluate (quality measurement), users, audit.
@@ -84,10 +86,81 @@ def login(username: str, password: str) -> dict | None:
 
 
 def password_problem(password: str) -> str | None:
-    """A message in Malay when the password is too weak, else None."""
+    """A message in Malay when the password is too weak or too long, else None."""
     if len(password) < MIN_PASSWORD_LENGTH:
         return f"Kata laluan mesti sekurang-kurangnya {MIN_PASSWORD_LENGTH} aksara."
+    if len(password) > MAX_PASSWORD_LENGTH:
+        return f"Kata laluan tidak boleh melebihi {MAX_PASSWORD_LENGTH} aksara."
     return None
+
+
+# ---- reader accounts (people who use the search and want to keep a saved list) ----------------
+# Readers are kept apart from staff accounts. A reader can never open the Admin page.
+USERNAME_PATTERN = re.compile(r"^[a-z0-9_.]{3,30}$")
+RESERVED_USERNAMES = {"admin", "administrator", "pentadbir", "kurator", "root", "pirs", "sistem", "system"}
+_dummy_hash: str | None = None
+
+
+def normalise_username(name: str | None) -> str:
+    return (name or "").strip().lower()
+
+
+def username_problem(name: str | None) -> str | None:
+    """A message in Malay when the username cannot be used, else None."""
+    name = normalise_username(name)
+    if not USERNAME_PATTERN.match(name):
+        return "Nama pengguna 3 hingga 30 aksara: huruf kecil, nombor, titik atau garis bawah sahaja."
+    if name in RESERVED_USERNAMES:
+        return "Nama pengguna itu tidak boleh digunakan."
+    return None
+
+
+def register_reader(username: str, password: str) -> dict:
+    """Create a reader account. Returns {"id", "username"}. Raises ValueError with a message in Malay."""
+    from . import db
+
+    problem = username_problem(username) or password_problem(password)
+    if problem:
+        raise ValueError(problem)
+    name = normalise_username(username)
+    try:
+        reader_id = db.create_reader(name, hash_password(password))
+    except ValueError as exc:
+        raise ValueError("Nama pengguna itu sudah digunakan.") from exc
+    return {"id": reader_id, "username": name}
+
+
+def login_reader(username: str, password: str) -> dict | None:
+    """Return {"id", "username"} for a valid reader login, else None."""
+    global _dummy_hash
+    from . import db
+
+    name = normalise_username(username)
+    if not name or not password or len(password) > MAX_PASSWORD_LENGTH:
+        return None
+    reader = db.get_reader(name)
+    if reader is None:
+        # Spend the same time as a real check so the answer does not reveal which usernames exist.
+        _dummy_hash = _dummy_hash or hash_password("tidak-digunakan")
+        verify_password(password, _dummy_hash)
+        return None
+    if reader["active"] and verify_password(password, reader["password_hash"]):
+        db.touch_reader_login(reader["id"])
+        return {"id": int(reader["id"]), "username": reader["username"]}
+    return None
+
+
+def change_reader_password(reader_id: int, current_password: str, new_password: str) -> None:
+    """Change a reader's password. Raises ValueError with a message in Malay."""
+    from . import db
+
+    reader = db.get_reader_by_id(reader_id)
+    if reader is None or not verify_password(current_password or "", reader["password_hash"]):
+        raise ValueError("Kata laluan semasa tidak betul.")
+    problem = password_problem(new_password)
+    if problem:
+        raise ValueError(problem)
+    db.set_reader_password(reader_id, hash_password(new_password))
 
 
 if __name__ == "__main__":

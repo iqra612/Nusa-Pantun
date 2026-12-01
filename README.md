@@ -77,6 +77,16 @@ That owner account is always an administrator. It can create more users in the A
 
 Every admin action is recorded in the audit log.
 
+### Reader accounts
+
+Anyone can search without an account. Readers who want to keep a list of favourite pantun can register on the **Daftar** page (a username and a password; no e-mail). Their saved pantun are stored in the database and come back whenever they log in.
+
+- A guest can still save pantun during a visit. They move into the account when the guest registers or logs in.
+- Logging out clears everything personal from the browser session, because library computers are shared.
+- Passwords are stored only as hashes. Reader accounts are separate from staff accounts, so a reader can never open the Admin page.
+- There is no e-mail, so a lost password cannot be recovered by the reader. An administrator resets it in Admin, Pengguna tab, Akaun pembaca.
+- A reader can change their password and delete their account and saved list on the **Akaun** page.
+
 ### Running the tests
 
 ```bash

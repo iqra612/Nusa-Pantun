@@ -6,11 +6,15 @@ load_dotenv()
 st.set_page_config(page_title="PIRS | Khazanah Pantun Melayu", page_icon=":material/auto_stories:", layout="wide")
 
 from ui import theme  # noqa: E402  (must come after set_page_config)
-from ui.state import app_version, get_engine, saved_ids  # noqa: E402
+from ui.state import app_version, current_reader, get_engine, saved_ids  # noqa: E402
 
 theme.inject_css()
 theme.sidebar_brand(f"Prototaip. {get_engine().mode()['corpus']} pantun dalam koleksi.")
-st.sidebar.caption(f"Disimpan: {len(saved_ids())} pantun. Versi: {app_version()}")
+reader = current_reader()
+st.sidebar.caption((f"Akaun: {reader['username']}. " if reader else "Tetamu. ")
+                   + f"Disimpan: {len(saved_ids())} pantun. Versi: {app_version()}")
+if message := st.session_state.pop("flash", None):
+    st.toast(message)
 
 pages = {
     "": [
@@ -20,6 +24,9 @@ pages = {
         st.Page("pages/saved.py", title="Simpanan", icon=":material/bookmark:"),
         st.Page("pages/about.py", title="Tentang", icon=":material/info:"),
     ],
+    "Akaun": ([st.Page("pages/account.py", title="Akaun", icon=":material/person:")] if reader else
+              [st.Page("pages/login.py", title="Log masuk", icon=":material/login:"),
+               st.Page("pages/register.py", title="Daftar", icon=":material/person_add:")]),
     "Pentadbir": [st.Page("pages/admin.py", title="Admin", icon=":material/lock:")],
 }
 st.navigation(pages).run()

@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pandas as pd
 from sqlalchemy import (Boolean, Column, DateTime, Float, Integer, MetaData,
-                        String, Table, Text, create_engine, delete, func,
-                        insert, select, update)
+                        String, Table, Text, UniqueConstraint, create_engine, delete,
+                        func, insert, select, update)
 
 VERSION = 'PIRS-db-complete-v6'
 ROOT = Path(__file__).resolve().parents[1]
@@ -51,6 +51,22 @@ audit_log = Table(
     Column('id', Integer, primary_key=True, autoincrement=True),
     Column('ts', DateTime), Column('username', String(80)), Column('role', String(30)),
     Column('action', String(60)), Column('target', String(200)), Column('detail', Text),
+)
+readers = Table(
+    'readers', meta,
+    Column('id', Integer, primary_key=True, autoincrement=True),
+    Column('username', String(40), unique=True, nullable=False),  # stored in lower case
+    Column('password_hash', String(300), nullable=False),
+    Column('active', Boolean, default=True),
+    Column('created_at', DateTime), Column('last_login', DateTime),
+)
+reader_saved = Table(
+    'reader_saved', meta,
+    Column('id', Integer, primary_key=True, autoincrement=True),
+    Column('reader_id', Integer, nullable=False, index=True),
+    Column('pantun_id', Integer, nullable=False),
+    Column('saved_at', DateTime),
+    UniqueConstraint('reader_id', 'pantun_id', name='uq_reader_saved'),
 )
 _engine = None
 
@@ -367,6 +383,7 @@ def apply_changes(edited: pd.DataFrame) -> None:
     with get_engine().begin() as con:
         for r in edited.itertuples():
             if r.delete:
+                con.execute(delete(reader_saved).where(reader_saved.c.pantun_id == int(r.id)))
                 con.execute(delete(pantun).where(pantun.c.id == int(r.id)))
             else:
                 con.execute(update(pantun).where(pantun.c.id == int(r.id))
@@ -468,6 +485,96 @@ def list_users() -> pd.DataFrame:
 def set_user_active(username: str, active: bool) -> None:
     with get_engine().begin() as con:
         con.execute(update(users).where(users.c.username == username).values(active=bool(active)))
+
+
+def create_reader(username: str, password_hash: str) -> int:
+    """Add a reader account. The username is stored in lower case. Raises ValueError if it is taken."""
+    from sqlalchemy.exc import IntegrityError
+
+    try:
+        with get_engine().begin() as con:
+            res = con.execute(insert(readers).values(username=username.strip().lower(), password_hash=password_hash,
+                                                     active=True, created_at=_now()))
+            return int(res.inserted_primary_key[0])
+    except IntegrityError as exc:
+        raise ValueError('username taken') from exc
+
+
+def get_reader(username: str) -> dict | None:
+    with get_engine().connect() as con:
+        row = con.execute(select(readers).where(readers.c.username == username.strip().lower())).mappings().first()
+    return dict(row) if row else None
+
+
+def get_reader_by_id(reader_id: int) -> dict | None:
+    with get_engine().connect() as con:
+        row = con.execute(select(readers).where(readers.c.id == int(reader_id))).mappings().first()
+    return dict(row) if row else None
+
+
+def touch_reader_login(reader_id: int) -> None:
+    with get_engine().begin() as con:
+        con.execute(update(readers).where(readers.c.id == int(reader_id)).values(last_login=_now()))
+
+
+def set_reader_password(reader_id: int, password_hash: str) -> None:
+    with get_engine().begin() as con:
+        con.execute(update(readers).where(readers.c.id == int(reader_id)).values(password_hash=password_hash))
+
+
+def set_reader_active(reader_id: int, active: bool) -> None:
+    with get_engine().begin() as con:
+        con.execute(update(readers).where(readers.c.id == int(reader_id)).values(active=bool(active)))
+
+
+def delete_reader(reader_id: int) -> None:
+    """Delete a reader and everything they saved."""
+    with get_engine().begin() as con:
+        con.execute(delete(reader_saved).where(reader_saved.c.reader_id == int(reader_id)))
+        con.execute(delete(readers).where(readers.c.id == int(reader_id)))
+
+
+def list_readers() -> pd.DataFrame:
+    """Readers for the Admin page. Never includes password hashes."""
+    with get_engine().connect() as con:
+        counts = (select(reader_saved.c.reader_id, func.count().label('saved'))
+                  .group_by(reader_saved.c.reader_id).subquery())
+        q = (select(readers.c.id, readers.c.username, readers.c.active, readers.c.created_at,
+                    readers.c.last_login, func.coalesce(counts.c.saved, 0).label('saved'))
+             .select_from(readers.outerjoin(counts, counts.c.reader_id == readers.c.id)).order_by(readers.c.id))
+        return pd.read_sql(q, con)
+
+
+def reader_saved_ids(reader_id: int) -> list[int]:
+    """Pantun ids a reader saved, oldest first. Pantun that no longer exist are left out."""
+    with get_engine().connect() as con:
+        rows = con.execute(
+            select(reader_saved.c.pantun_id)
+            .join(pantun, pantun.c.id == reader_saved.c.pantun_id)
+            .where(reader_saved.c.reader_id == int(reader_id))
+            .order_by(reader_saved.c.id)).all()
+    return [int(r[0]) for r in rows]
+
+
+def reader_add_saved(reader_id: int, pantun_id: int) -> None:
+    """Save a pantun for a reader. Saving the same pantun twice does nothing."""
+    from sqlalchemy.exc import IntegrityError
+
+    try:
+        with get_engine().begin() as con:
+            exists = con.execute(select(reader_saved.c.id).where(
+                (reader_saved.c.reader_id == int(reader_id)) & (reader_saved.c.pantun_id == int(pantun_id)))).first()
+            if not exists:
+                con.execute(insert(reader_saved).values(reader_id=int(reader_id), pantun_id=int(pantun_id),
+                                                        saved_at=_now()))
+    except IntegrityError:
+        pass
+
+
+def reader_remove_saved(reader_id: int, pantun_id: int) -> None:
+    with get_engine().begin() as con:
+        con.execute(delete(reader_saved).where(
+            (reader_saved.c.reader_id == int(reader_id)) & (reader_saved.c.pantun_id == int(pantun_id))))
 
 
 def usage_stats() -> dict:

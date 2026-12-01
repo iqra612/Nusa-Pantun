@@ -270,6 +270,40 @@ if "users" in tabs:
                 audit("deactivate_user" if active_now else "activate_user", pick)
                 st.rerun()
 
+if "users" in tabs:
+    with tabs["users"]:
+        st.subheader("Akaun pembaca")
+        st.caption("Pembaca ialah pengguna biasa yang mendaftar untuk menyimpan pantun. Mereka tidak boleh masuk ke halaman ini. "
+                   "Tanpa e-mel, kata laluan yang hilang hanya boleh ditetapkan semula di sini.")
+        readers_df = db.list_readers()
+        st.dataframe(readers_df, hide_index=True, width="stretch")
+        if len(readers_df):
+            pick_reader = st.selectbox("Pembaca", list(readers_df["username"]), key="reader_pick")
+            row = readers_df.set_index("username").loc[pick_reader]
+            rid, active_now = int(row["id"]), bool(row["active"])
+            r1, r2 = st.columns(2)
+            if r1.button("Nyahaktifkan pembaca" if active_now else "Aktifkan semula pembaca", key="reader_toggle"):
+                db.set_reader_active(rid, not active_now)
+                audit("deactivate_reader" if active_now else "activate_reader", pick_reader)
+                st.rerun()
+            with st.form("reader_reset", clear_on_submit=True):
+                temp_pw = st.text_input("Kata laluan sementara baharu", type="password")
+                if st.form_submit_button("Tetapkan semula kata laluan"):
+                    problem = auth.password_problem(temp_pw)
+                    if problem:
+                        st.error(problem)
+                    else:
+                        db.set_reader_password(rid, auth.hash_password(temp_pw))
+                        audit("reset_reader_password", pick_reader)
+                        st.success(f"Kata laluan {pick_reader} ditetapkan semula. Beritahu pembaca dan minta mereka menukarnya.")
+            with st.expander("Padam akaun pembaca"):
+                st.warning("Akaun dan senarai simpanan pembaca ini dipadam dan tidak boleh dipulihkan.")
+                if st.checkbox(f"Saya pasti mahu memadam {pick_reader}", key="reader_delete_ok") and \
+                        st.button("Padam akaun", key="reader_delete"):
+                    db.delete_reader(rid)
+                    audit("delete_reader", pick_reader)
+                    st.rerun()
+
 if "audit" in tabs:
     with tabs["audit"]:
         log = db.recent_audit(500)

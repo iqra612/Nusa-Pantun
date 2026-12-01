@@ -60,6 +60,7 @@ Full details are in `INTERFACE_CONTRACT.md`.
 
 - **Database** (`database/db.py`): SQLite by default, PostgreSQL when `PIRS_DB_URL` is set. Tables `pantun`, `search_log`, `feedback`, `users`, `audit_log`.
 - **Search** (`ml_engine/pipeline.py`): `PantunEngine.search(query, k, tema, era) -> dict`, called through `ui/state.py`.
+- **Reader accounts** (`database/auth.py`, `pages/login.py`, `register.py`, `account.py`): public users with a username and password. Their saved pantun live in the `reader_saved` table. Guests save in the session only. Logout clears the session.
 - **Roles** (`database/auth.py`): `admin` (the `.env` owner), `kurator`, `pemuat_naik`. Permission checks run server-side in `pages/admin.py`.
 
 ## Working conventions
