@@ -1,0 +1,33 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      # sentence-transformers pulls in PyTorch (several GB). The tests run with
+      # PIRS_USE_DENSE=0, so they do not need it.
+      - name: Install dependencies
+        run: |
+          grep -v '^sentence-transformers' requirements.txt > ci-requirements.txt
+          pip install -r ci-requirements.txt pytest==9.1.1
+
+      - name: Check that every Python file compiles
+        run: python -m compileall -q app.py database ml_engine pages ui
+
+      - name: Run tests
+        env:
+          PIRS_USE_DENSE: "0"
+        run: python -m pytest -q
