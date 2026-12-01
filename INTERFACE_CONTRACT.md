@@ -1,6 +1,6 @@
 # INTERFACE CONTRACT — PIRS
 
-This document is the source of truth for interfaces between team modules. Version 0.2 describes the code as it is on `main`. Version 0.1 described a plan that was not built.
+This document is the source of truth for interfaces between team modules. Version 0.3 describes the code on the `improve/system-v1` branch. Version 0.1 described a plan that was not built.
 
 - **Owner:** Iqra Izz (Project Manager & Lead Systems Analyst)
 - **Schema implementer:** Muhaimin (`database/`)
@@ -52,7 +52,18 @@ id, ts, query (TEXT, max 500 chars), n_results, top_pct, latency_ms
 id, ts, search_id, pantun_id, helpful (BOOLEAN)
 ```
 
-### 1.4 Database functions (`database/db.py`)
+### 1.4 `users` and `audit_log` tables
+
+```
+users:      id, username (unique), password_hash, role, active, created_at
+audit_log:  id, ts, username, role, action, target, detail
+```
+
+- `role` is one of `admin`, `kurator`, `pemuat_naik`. What each role may do is defined in `database/auth.py` (`ROLES`).
+- The owner account comes from `.env` (`PIRS_ADMIN_USER`, `PIRS_ADMIN_PASSWORD_HASH`) and is always an administrator. It is not stored in `users`.
+- Passwords are stored only as PBKDF2 hashes. `audit_log.detail` must never contain a password or a hash.
+
+### 1.5 Database functions (`database/db.py`)
 
 | Function | Purpose |
 |---|---|
@@ -65,8 +76,14 @@ id, ts, search_id, pantun_id, helpful (BOOLEAN)
 | `log_feedback(search_id, pantun_id, helpful)` | Record a helpful or not-helpful vote. |
 | `usage_stats() -> dict` | Totals for the Admin dashboard. |
 | `database_info() -> dict` | Counts of total, verified, and unverified rows. |
+| `update_tema(updates: dict[int, str]) -> int` | Set the tema of pantun. |
+| `plan_changes(before, edited, can_verify, can_delete)` | Work out which admin edits a role may apply. Returns `(changes, verified_ids, deleted_ids)`. |
+| `find_duplicates(df) -> DataFrame` | Pantun whose text matches once case and punctuation are ignored. |
+| `log_audit(username, role, action, target, detail)` | Record an admin action. |
+| `recent_audit(limit) -> DataFrame` | Newest audit entries first. |
+| `create_user`, `get_user`, `list_users`, `set_user_active` | Manage database users. |
 
-### 1.5 Dataset import
+### 1.6 Dataset import
 
 `init_db()` reads `data/Dataset/` on first run. Supported formats are `.csv`, `.tsv`, `.xlsx`, `.xls`, `.json`, `.jsonl`, and `.parquet`. Rows that cannot be used are written to `data/pantun_import_review.csv`.
 
@@ -149,17 +166,20 @@ The app builds the engine once per process through `ui/state.get_engine()`.
 - An empty or unusable query is not an exception. `results` is `[]` and `error` holds a message in Malay.
 - `mode.ranker` says which ranker is active: `"LightGBM + TreeSHAP"` or `"Linear + SHAP tepat"`.
 
-### 2.4 Known gaps (open items)
+### 2.4 Search quality and open items
 
-These are not yet implemented or not yet working on `main`.
+Measured with `python -m ml_engine.run_eval --dense` on 23 labelled queries (see `docs/SEARCH_QUALITY.md`):
+precision at 5 is 0.74 for word similarity only and 0.87 with Sentence-BERT.
 
-| # | Gap | Owner to decide |
-|---|---|---|
-| 1 | The app expects `data/relevance_seed.csv` to train the ranker. The file is not in the repo, so the linear ranker runs untrained. | Aidil, Muhaimin |
-| 2 | Search quality is weak on the sample query. Top results match imagery words such as "rindu", not meaning. | Aidil |
-| 3 | The 500-character limit is enforced only by the search text boxes (`max_chars=500`). `search()` does not check it, and `search_log` truncates it silently. | Aidil |
-| 4 | Most results show "Tiada rima" (no rhyme), which may be a bug in the rhyme check or the data. | Aidil |
-| 5 | Sentence-BERT is optional and not yet tested end to end. | Aidil |
+| # | Item | Status | Owner to decide |
+|---|---|---|---|
+| 1 | Training the ranker on the 23 labelled queries made results worse (0.80 against 0.87). `data/relevance_seed.csv` does not exist, so the app uses the untrained ranker. The labels are in `data/relevance_labels.csv`. | Open: needs about 100 more queries rated by people | Aidil |
+| 2 | The labels were written by an AI assistant and need review by a Malay-language curator. | Open | Iqra, Aidil |
+| 3 | The 500-character limit is enforced only by the search text boxes. `search()` does not check it. | Open | Aidil |
+| 4 | Rhyme and syllable checks returned no result for any pantun because verse lines were split wrongly. | Fixed in 0.3 | |
+| 5 | Sentence-BERT is optional. Without it, search quality drops to the word-only figure above. | Works; first use downloads about 470 MB | Aidil |
+| 6 | The `makna` field is empty for all pantun, so search cannot use it yet. | Open: needs writing | Muhaimin |
+| 7 | 5 groups of duplicate pantun remain (10 rows). The Admin data tab lists them. | Open: curator to review | Muhaimin |
 
 ---
 
@@ -176,7 +196,9 @@ Defined in `.env.example`. Read with `python-dotenv`.
 | `PIRS_ADMIN_USER` | `admin` | Admin login |
 | `PIRS_ADMIN_PASSWORD_HASH` | empty | Admin login. Create with `python -m database.auth "password"`. |
 
-`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, and `SECRET_KEY` from version 0.1 are not used by the code. They are still listed in `.env.example` and should be removed or updated.
+`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, and `SECRET_KEY` from version 0.1 are not used by the code and have been removed from `.env.example`.
+
+`PIRS_DB_PASSWORD` is read only by `docker-compose.yml` (default `pirs_dev_password`).
 
 ---
 
@@ -186,3 +208,4 @@ Defined in `.env.example`. Read with `python-dotenv`.
 |---|---|---|---|
 | 0.1 | 2026-11-20 | Initial draft (`pantuns` table and `search_pantun()` plan) | Iqra Izz |
 | 0.2 | 2026-12-01 | Rewritten to match the code on `main`: `pantun` table, `PantunEngine.search()`, and open gaps | Pending: Iqra Izz, Muhaimin, Aidil Haqkim, Muhammad Nabil |
+| 0.3 | 2026-12-01 | Added users and audit_log tables, roles, new database functions, search quality figures, and updated open items | Pending: Iqra Izz, Muhaimin, Aidil Haqkim, Muhammad Nabil |

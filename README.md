@@ -27,9 +27,9 @@ Work inside your own module. If you need something from another module, check `I
 
 ### Prerequisites
 
-- Python 3.10 or newer
-- PostgreSQL 14 or newer
+- Python 3.11 or newer
 - Git
+- PostgreSQL is optional. The app uses SQLite by default. See [`docs/POSTGRESQL.md`](docs/POSTGRESQL.md) to use PostgreSQL.
 
 ### Steps
 
@@ -45,19 +45,46 @@ source venv/bin/activate        # Windows: venv\Scripts\activate
 # 3. Install dependencies
 pip install -r requirements.txt
 
-# 4. Create your local environment file
-cp .env.example .env            # Windows: copy .env.example .env
-# Then edit .env with your local database credentials and a SECRET_KEY.
-
-# 5. Start the app
-streamlit run app.py
+# 4. Start the app
+python -m streamlit run app.py
 ```
+
+Then open http://localhost:8501. On the first start the app creates its database from the spreadsheets in `data/Dataset/`.
 
 Notes:
 
-- `sentence-transformers` installs PyTorch, which is a large download.
-- Never commit `.env`. It is git-ignored. Only `.env.example` is tracked.
-- Full datasets (`data/full_dataset*`) and model artifacts (`*.pkl`, `*.joblib`) are git-ignored. Get them from Muhaimin or Aidil, not from Git.
+- `sentence-transformers` installs PyTorch, which is a large download. The first semantic search also downloads a language model (about 470 MB) and takes about a minute to index the pantun. Later starts are fast. To skip this and use word-based search only, set `PIRS_USE_DENSE=0` in your environment or in `.env`. Semantic search is noticeably better. See [`docs/SEARCH_QUALITY.md`](docs/SEARCH_QUALITY.md).
+- `.env` is optional. To change settings, copy `.env.example` to `.env` and edit it. Never commit `.env`.
+- The app always uses the light cream and green theme (`.streamlit/config.toml`), even if your computer is in dark mode.
+- `data/pirs.db` (the live database) is git-ignored. The dataset in `data/Dataset/` is tracked.
+
+### Admin login
+
+The Admin page needs a password. Create a hash and put it in `.env`:
+
+```bash
+python -m database.auth "your-password"
+# copy the PIRS_ADMIN_PASSWORD_HASH=... line it prints into .env
+```
+
+That owner account is always an administrator. It can create more users in the Admin page, with these roles:
+
+| Role | Can do |
+|---|---|
+| Pentadbir (admin) | Everything, including users and the audit log |
+| Kurator (curator) | Verify pantun, accept theme suggestions, view usage |
+| Pemuat naik (uploader) | Add pantun and import CSV files |
+
+Every admin action is recorded in the audit log.
+
+### Running the tests
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest -q
+```
+
+The same tests run automatically on GitHub for every pull request.
 
 ---
 
@@ -107,9 +134,9 @@ Do not download a ZIP of the repository. It is not updated by `git pull`.
 
 ### Data files are not in Git
 
-The live database (`data/pirs.db`, `data/pirs_backup.db`) and the dataset (`data/Dataset/`) are git-ignored. Each person keeps their own copies.
+The live database (`data/pirs.db`, `data/pirs_backup.db`) is git-ignored. Each person keeps their own copy. The dataset in `data/Dataset/` is tracked.
 
-**Before your first pull after this change:** copy your existing `data/pirs.db` (and `data/Dataset/` if you have it) to a safe folder outside the repo. Git may delete these files when it updates them. After pulling, copy them back into `data/`. Get the dataset from Muhaimin if you don't have it.
+**Before pulling:** copy your existing `data/pirs.db` to a safe folder outside the repo if it holds changes you want to keep (admin edits, saved feedback). Git may delete it when it updates the folder. After pulling, copy it back into `data/`.
 
 ### Rules
 
@@ -135,15 +162,21 @@ The live database (`data/pirs.db`, `data/pirs_backup.db`) and the dataset (`data
 
 ```
 Nusa-Pantun/
-├── app.py                  # Streamlit entry point (Iqra)
+├── app.py                  # Streamlit entry point and navigation
 ├── CLAUDE.md               # AI session context
 ├── INTERFACE_CONTRACT.md   # Cross-module interface spec
 ├── README.md
-├── requirements.txt
+├── requirements.txt        # Pinned dependencies
+├── requirements-dev.txt    # Adds pytest
+├── docker-compose.yml      # Optional local PostgreSQL
 ├── .env.example
-├── database/               # PostgreSQL schema and access layer (Muhaimin)
-├── ml_engine/              # Embeddings, ranking, SHAP, search_pantun() (Aidil)
+├── .streamlit/config.toml  # Light theme
+├── .github/workflows/      # Automated tests
+├── database/               # Database access, login and roles (Muhaimin)
+├── ml_engine/              # Embeddings, ranking, SHAP, rhyme, theme suggestions (Aidil)
 ├── ui/                     # Shared Streamlit components and theme (Muhammad Nabil)
 ├── pages/                  # Streamlit pages (Muhammad Nabil)
-└── data/                   # Dataset files; full datasets are git-ignored (Muhaimin)
+├── data/                   # Dataset/, relevance_labels.csv; the live database is git-ignored
+├── docs/                   # PostgreSQL guide, search quality report
+└── tests/                  # Automated tests
 ```

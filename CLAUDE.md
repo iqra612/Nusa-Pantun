@@ -39,7 +39,7 @@ Theme: minimalist cream background with dark-green accents.
 
 | Folder | Owner | Responsibility |
 |---|---|---|
-| `database/` | Muhaimin (Data Engineer & System Architect) | PostgreSQL schema, migrations, DB access layer |
+| `database/` | Muhaimin (Data Engineer & System Architect) | Schema, DB access layer, login and roles |
 | `ml_engine/` | Aidil Haqkim (Lead AI & ML Engineer) | Sentence-BERT embeddings, LightGBM ranking, SHAP explanations, `search_pantun()` |
 | `ui/` | Muhammad Nabil (Full-Stack Developer & UI/UX) | Streamlit UI components, theme, shared widgets |
 | `pages/` | Muhammad Nabil (Full-Stack Developer & UI/UX) | Streamlit multipage views (Utama, Carian Pantun, Simpanan, Tentang, Admin) |
@@ -58,13 +58,18 @@ Iqra Izz: project management and lead systems analysis.
 
 Full details are in `INTERFACE_CONTRACT.md`.
 
-- **`pantuns` table** (PostgreSQL): owned by `database/`.
-- **`search_pantun(query, filters, top_k) -> dict`**: owned by `ml_engine/`, called by `pages/` and `ui/`.
+- **Database** (`database/db.py`): SQLite by default, PostgreSQL when `PIRS_DB_URL` is set. Tables `pantun`, `search_log`, `feedback`, `users`, `audit_log`.
+- **Search** (`ml_engine/pipeline.py`): `PantunEngine.search(query, k, tema, era) -> dict`, called through `ui/state.py`.
+- **Roles** (`database/auth.py`): `admin` (the `.env` owner), `kurator`, `pemuat_naik`. Permission checks run server-side in `pages/admin.py`.
 
 ## Working conventions
 
 - Branch from `main`. Use `feature/<module>-<short-description>` branch names.
-- Never commit directly to `main`. Open a PR and get at least one review.
-- Run the app with `streamlit run app.py` from the repository root.
-- Keep dependencies in `requirements.txt`. Add to it in the same PR that needs the package.
-- Environment variables are read from `.env` (see `.env.example`).
+- Never commit directly to `main`. Open a PR and get at least one review. (Branch protection for `main` is set in GitHub Settings, not in code.)
+- Run the app with `python -m streamlit run app.py` from the repository root.
+- Run the tests with `python -m pytest -q` (install `requirements-dev.txt` first). `PIRS_USE_DENSE=0` skips the large embedding model. GitHub Actions runs the same tests on every PR.
+- Keep dependencies pinned in `requirements.txt`. Add to it in the same PR that needs the package.
+- Environment variables are read from `.env` (see `.env.example`). Python 3.11 or newer.
+- The app uses the light cream and green theme (`.streamlit/config.toml`) regardless of the viewer's dark mode.
+- `data/Dataset/` is tracked. `data/pirs.db` (the live database) and `data/cache/` are git-ignored.
+- Search quality is measured with `python -m ml_engine.run_eval --dense` against `data/relevance_labels.csv`. See `docs/SEARCH_QUALITY.md` before changing the ranker. Training on the current labels makes results worse.
