@@ -49,6 +49,34 @@ def toggle_saved(pid: int) -> None:
     ids.remove(pid) if pid in ids else ids.append(pid)
 
 
+def parse_saved_csv(data: bytes, valid_ids: set[int]) -> tuple[list[int], int]:
+    """Read the ids from a saved-pantun CSV (the file Simpanan lets you download).
+
+    Returns (ids that exist in the collection, count of ids that were ignored).
+    Raises ValueError when the file has no usable `id` column.
+    """
+    import io
+
+    try:
+        table = pd.read_csv(io.BytesIO(data))
+    except Exception as exc:
+        raise ValueError("Fail CSV tidak dapat dibaca.") from exc
+    if "id" not in table.columns:
+        raise ValueError("Fail ini tiada lajur id. Gunakan fail yang dimuat turun daripada halaman Simpanan.")
+    found, ignored = [], 0
+    for value in table["id"]:
+        try:
+            pid = int(value)
+        except (TypeError, ValueError):
+            ignored += 1
+            continue
+        if pid in valid_ids and pid not in found:
+            found.append(pid)
+        else:
+            ignored += 1
+    return found, ignored
+
+
 def select(pid: int) -> None:
     st.session_state["sel"] = pid
 
