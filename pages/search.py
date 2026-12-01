@@ -200,7 +200,7 @@ with right:
             if len(syllables):
                 st.caption("Suku kata setiap baris: " + ", ".join(map(str, syllables)))
         else:
-            st.caption("Analisis rima dan suku kata perlu disemak semula.")
+            st.caption("Analisis rima dan suku kata tidak tersedia untuk pantun ini.")
         st.divider()
         explanation = rec.get("explanation")
         st.markdown("**Penjelasan padanan (SHAP)**")
