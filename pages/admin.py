@@ -140,6 +140,12 @@ if "manage" in tabs:
             locked.append("verified")
         if not can_delete:
             locked.append("delete")
+        dups = db.find_duplicates(full)
+        if len(dups):
+            with st.expander(f"Pantun berulang ({dups['group'].nunique()} kumpulan, {len(dups)} baris)"):
+                st.caption("Pantun dengan teks yang sama selepas huruf besar, tanda baca dan jarak diabaikan. "
+                           "Semak dan padam salinan yang tidak perlu menggunakan lajur delete di bawah.")
+                st.dataframe(dups, hide_index=True, width="stretch")
         edited = st.data_editor(view, hide_index=True, width="stretch", disabled=locked, key="manage_editor")
         st.caption("Hanya pantun yang disahkan muncul dalam carian dan koleksi.")
         if st.button("Simpan perubahan", type="primary"):

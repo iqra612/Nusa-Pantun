@@ -1,20 +1,19 @@
 from html import escape
 
-import pandas as pd
 import streamlit as st
 
+from database import db
 from ui import components as C
 from ui import dataset as D
 from ui import state as S
 
 PAGE_SIZE = 10
 st.title("Koleksi Pantun")
-st.caption("Semua pantun daripada fail dalam folder data/Dataset.")
+st.caption("Semua pantun yang disahkan dalam pangkalan data.")
 
-records, report = D.load_dataset()
+records = S.collection_records()
 if not records:
-    st.markdown(C.empty_state("Tiada pantun dijumpai",
-                              f"Letakkan fail CSV dalam {D.DATASET_DIR} (lajur pembayang dan maksud, atau pantun)."),
+    st.markdown(C.empty_state("Tiada pantun dijumpai", "Tiada pantun yang disahkan dalam pangkalan data lagi."),
                 unsafe_allow_html=True)
     st.stop()
 
@@ -72,5 +71,6 @@ for i, r in enumerate(rows[(page - 1) * PAGE_SIZE: page * PAGE_SIZE]):
             st.button("Buang dari simpanan" if r["id"] in saved else "Simpan", key=f"cs_{r['id']}",
                       icon=":material/bookmark:", on_click=S.toggle_saved, args=(r["id"],))
 
-with st.expander("Fail dataset yang dibaca"):
-    st.dataframe(pd.DataFrame(report), hide_index=True, width="stretch")
+info = db.database_info()
+st.caption(f"Pangkalan data: {info['total_pantun']} pantun, {info['verified_pantun']} disahkan, "
+           f"{info['unverified_pantun']} belum disahkan. Hanya yang disahkan dipaparkan.")

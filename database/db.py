@@ -394,6 +394,20 @@ def update_tema(updates: dict[int, str]) -> int:
     return len(updates)
 
 
+def find_duplicates(df: pd.DataFrame) -> pd.DataFrame:
+    """Rows whose pembayang and maksud are the same once case, punctuation and spacing are ignored.
+
+    Returns columns group, id, tajuk, teks (one row per pantun, only for groups of two or more).
+    """
+    keys = (df['pembayang'].fillna('') + ' ' + df['maksud'].fillna('')).str.casefold() \
+        .str.replace(r'[^a-z0-9]+', ' ', regex=True).str.strip()
+    out = df.assign(_key=keys)
+    out = out[out.duplicated('_key', keep=False) & (out['_key'] != '')].sort_values(['_key', 'id'])
+    out['group'] = out.groupby('_key', sort=False).ngroup() + 1
+    out['teks'] = (out['pembayang'].fillna('') + ' / ' + out['maksud'].fillna('')).str.replace('\n', ' / ', regex=False)
+    return out[['group', 'id', 'tajuk', 'teks']].reset_index(drop=True)
+
+
 def plan_changes(before: pd.DataFrame, edited: pd.DataFrame, can_verify: bool, can_delete: bool):
     """Work out what an admin edit may change, whatever the browser sent.
 

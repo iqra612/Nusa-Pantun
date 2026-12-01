@@ -63,6 +63,8 @@ def collection_records() -> list[dict]:
     from ml_engine.rhyme import rhyme_label, rhyme_score
 
     eng = get_engine()
+    if hasattr(eng, "_collection_records"):  # built once per engine; a rebuilt engine starts fresh
+        return eng._collection_records
     out = []
     for i, row in eng.df.iterrows():
         out.append({
@@ -70,4 +72,5 @@ def collection_records() -> list[dict]:
             "tema": [t.strip() for t in str(row["tema"]).split(",") if t.strip()], "era": row.get("era", ""),
             "sumber": row.get("sumber", ""), "rhyme_label": rhyme_label(rhyme_score(eng.lines[i])),
         })
+    eng._collection_records = out
     return out

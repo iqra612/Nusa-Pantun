@@ -92,3 +92,18 @@ def test_admin_can_delete_and_unknown_ids_are_ignored(temp_db):
     edited = pd.DataFrame({"id": [1, 99], "verified": [True, True], "delete": [True, True]})
     changes, verified, deleted = temp_db.plan_changes(before, edited, True, True)
     assert deleted == [1] and list(changes["id"]) == [1]
+
+
+def test_find_duplicates_ignores_case_and_punctuation(temp_db):
+    import pandas as pd
+
+    df = pd.DataFrame({
+        "id": [1, 2, 3, 4],
+        "tajuk": ["a", "b", "c", "d"],
+        "pembayang": ["Burung terbang,\ntinggi;", "BURUNG TERBANG tinggi", "Ikan di laut", "Ikan di laut"],
+        "maksud": ["Budi baik.", "budi   baik", "Hati rindu", "Hati marah"],
+    })
+    dups = temp_db.find_duplicates(df)
+    assert sorted(dups["id"]) == [1, 2]
+    assert dups["group"].nunique() == 1
+    assert temp_db.find_duplicates(df.iloc[2:]).empty
