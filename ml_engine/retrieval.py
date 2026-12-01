@@ -12,6 +12,12 @@ def _identity(tokens):
     return tokens
 
 
+def _makna(row) -> str:
+    """The plain-language meaning of a pantun, or '' when it has not been written yet."""
+    value = getattr(row, "makna", "")
+    return value.strip() if isinstance(value, str) else ""
+
+
 class Retriever:
     """Computes query-to-pantun similarity features (all scaled to roughly 0-1)."""
 
@@ -23,7 +29,7 @@ class Retriever:
         texts = []
         for r, th in zip(self.docs.itertuples(), themes):
             theme_text = " ".join(THEME_WORDS.get(t, "") for t in th)
-            texts.append(f"{r.maksud} {r.maksud} {r.pembayang} {theme_text}")
+            texts.append(f"{r.maksud} {r.maksud} {_makna(r)} {r.pembayang} {theme_text}")
         self.doc_tokens = [tokenize(t) for t in texts]
         self.doc_sets = [set(t) for t in self.doc_tokens]
         self.word_vec = TfidfVectorizer(analyzer=_identity, sublinear_tf=True)
@@ -33,7 +39,8 @@ class Retriever:
         self.char_mat = self.char_vec.fit_transform(plain)
         self.dense = None
         if embedder is not None:
-            self.dense = embedder.encode_cached([f"{r.maksud}. {r.pembayang}" for r in self.docs.itertuples()])
+            self.dense = embedder.encode_cached(
+                [f"{_makna(r)} {r.maksud}. {r.pembayang}".strip() for r in self.docs.itertuples()])
         self.names = ["sem_lex"] + (["sem_dense"] if self.dense is not None else []) + ["char", "theme", "coverage"]
 
     def theme_scores(self, tokens: list[str]) -> dict[str, float]:
