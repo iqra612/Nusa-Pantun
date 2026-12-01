@@ -15,6 +15,8 @@ html,body,[data-testid="stAppViewContainer"]{background:var(--bg);color:var(--in
 .block-container{max-width:1120px;padding-top:2.2rem;padding-bottom:4rem;}
 [data-testid="stSidebar"]{background:var(--soft);border-right:1px solid var(--line);}
 [data-testid="stSidebar"] *{color:var(--ink)!important;}
+textarea::placeholder,input::placeholder{color:#6B6655!important;opacity:1!important;}
+[data-baseweb="select"] *{color:var(--ink)!important;}
 [data-testid="stWidgetLabel"],[data-testid="stWidgetLabel"] *,[data-testid="stWidgetLabel"] label{color:var(--ink)!important;opacity:1!important;}
 [data-testid="stSidebar"] [data-testid="stSidebarNavLink"][aria-current="page"],
 [data-testid="stSidebar"] [data-testid="stSidebarNavLink"][aria-current="page"] *{color:var(--green)!important;font-weight:600;}

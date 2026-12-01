@@ -1,0 +1,10 @@
+# Always use the light cream and green theme, whatever the computer's dark-mode setting is.
+[theme]
+base = "light"
+primaryColor = "#2F5D46"
+backgroundColor = "#FAF6EE"
+secondaryBackgroundColor = "#F1EBDD"
+textColor = "#25302A"
+
+[browser]
+gatherUsageStats = false
