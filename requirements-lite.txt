@@ -1,0 +1,12 @@
+# For a small host with little memory: word matching only, no language model. Set PIRS_USE_DENSE to 0.
+# Versions below are the ones the test suite was run with. Python 3.11 or newer is required.
+streamlit==1.67.0
+python-dotenv==1.2.3
+psycopg2-binary==2.9.13
+pandas==3.0.5
+numpy==2.5.3
+openpyxl==3.1.5
+sqlalchemy==2.1.9
+scikit-learn==1.9.1
+lightgbm==4.7.0
+shap==0.54.1

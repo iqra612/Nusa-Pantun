@@ -16,5 +16,6 @@ def temp_db(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "_engine", None)
     db.init_db(seed=False)
     yield db
-    db._engine.dispose()
+    if db._engine is not None:
+        db._engine.dispose()
     db._engine = None

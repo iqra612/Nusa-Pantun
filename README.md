@@ -95,6 +95,14 @@ Anyone can search without an account. Readers who want to keep a list of favouri
 - Before the merge or a theme save, the app copies the database to `data/backups/`. These copies are git-ignored. After a merge the search index rebuilds, which takes about a minute with the language model on.
 - With PostgreSQL there is no automatic backup. Run `pg_dump` yourself first.
 
+### Putting it online
+
+[`docs/DEPLOY.md`](docs/DEPLOY.md) is a step-by-step guide: a hosted PostgreSQL database for the data, and a hosting service for the program. Three commands help:
+
+- `python -m database.check_setup` checks your database address, dataset, admin account and language-model setting, and says what to fix.
+- `python -m database.setup_admin --print` prints the admin lines to paste into the host's Secrets panel.
+- `requirements-lite.txt` leaves out the language model for small hosts (set `PIRS_USE_DENSE = "0"`).
+
 ### Running the tests
 
 ```bash
@@ -187,6 +195,7 @@ Nusa-Pantun/
 ├── requirements.txt        # Pinned dependencies
 ├── requirements-dev.txt    # Adds pytest
 ├── docker-compose.yml      # Optional local PostgreSQL
+├── requirements-lite.txt   # Without the language model, for small hosts
 ├── .env.example
 ├── .streamlit/config.toml  # Light theme
 ├── .github/workflows/      # Automated tests

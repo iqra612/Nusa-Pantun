@@ -73,4 +73,5 @@ Full details are in `INTERFACE_CONTRACT.md`.
 - Environment variables are read from `.env` (see `.env.example`). Python 3.11 or newer.
 - The app uses the light cream and green theme (`.streamlit/config.toml`) regardless of the viewer's dark mode.
 - `data/Dataset/` is tracked. `data/pirs.db` (the live database) and `data/cache/` are git-ignored.
+- Hosting online: see `docs/DEPLOY.md`. Settings come from `.env` locally and from the host's Secrets panel online (`database/config.py` copies secrets into the environment). Database addresses may be written `postgres://` or `postgresql://`; `normalise_db_url` adds the psycopg2 driver. `python -m database.check_setup` checks a setup.
 - Search quality is measured with `python -m ml_engine.run_eval --dense` against `data/relevance_labels.csv`. See `docs/SEARCH_QUALITY.md` before changing the ranker. Training on the current labels makes results worse.

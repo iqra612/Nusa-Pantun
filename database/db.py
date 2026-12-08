@@ -85,13 +85,30 @@ def _clean(value):
     return str(value).strip()
 
 
+def normalise_db_url(url: str | None) -> str | None:
+    """Accept the address formats hosting services hand out.
+
+    They give `postgresql://` or `postgres://`, but this project installs the psycopg2 driver, and
+    SQLAlchemy does not pick it by default, so the driver is added. An address that already names a
+    driver is left alone. Surrounding spaces and quotes, easy to paste by mistake, are removed.
+    """
+    if not url:
+        return None
+    url = url.strip().strip('"\'')
+    for plain in ('postgres://', 'postgresql://'):
+        if url.startswith(plain):
+            url = 'postgresql+psycopg2://' + url[len(plain):]
+            break
+    return url or None
+
+
 def get_engine():
     global _engine
     if _engine is None:
         DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-        url = os.getenv('PIRS_DB_URL') or f'sqlite:///{DB_PATH.as_posix()}'
+        url = normalise_db_url(os.getenv('PIRS_DB_URL')) or f'sqlite:///{DB_PATH.as_posix()}'
         kwargs = ({'connect_args': {'check_same_thread': False}}
-                  if url.startswith('sqlite') else {'pool_pre_ping': True})
+                  if url.startswith('sqlite') else {'pool_pre_ping': True, 'pool_recycle': 300})
         _engine = create_engine(url, **kwargs)
     return _engine
 

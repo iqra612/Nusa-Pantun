@@ -3,6 +3,12 @@ import streamlit as st
 from dotenv import load_dotenv
 
 load_dotenv()
+try:  # settings given as secrets by the hosting service (see docs/DEPLOY.md)
+    from database.config import apply_secrets
+
+    apply_secrets(dict(st.secrets))
+except Exception:  # no secrets file: normal on a laptop
+    pass
 st.set_page_config(page_title="PIRS | Khazanah Pantun Melayu", page_icon=":material/auto_stories:", layout="wide")
 
 from ui import theme  # noqa: E402  (must come after set_page_config)
