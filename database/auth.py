@@ -2,8 +2,8 @@
 
 The owner account comes from .env (PIRS_ADMIN_USER and PIRS_ADMIN_PASSWORD_HASH) and always has the
 admin role. It can create more users in the Admin page. Those users are stored in the database with
-one of the roles below. Create a password hash for .env with:
-    python -m database.auth "your-password"
+one of the roles below. Create the owner account with:
+    python -m database.setup_admin
 """
 import hashlib
 import hmac
@@ -11,6 +11,7 @@ import os
 import re
 import secrets
 import sys
+from pathlib import Path
 
 ITERATIONS = 200_000
 MIN_PASSWORD_LENGTH = 8
@@ -163,7 +164,40 @@ def change_reader_password(reader_id: int, current_password: str, new_password: 
     db.set_reader_password(reader_id, hash_password(new_password))
 
 
+ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
+
+
+def write_env_values(path: Path, values: dict[str, str]) -> None:
+    """Set KEY=value lines in a .env file. Other lines are kept as they are; the file is created if needed.
+
+    Values are written in single quotes, so characters such as $ are taken literally.
+    """
+    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    remaining = dict(values)
+    out = []
+    for line in lines:
+        key = line.split("=", 1)[0].strip()
+        if "=" in line and not line.lstrip().startswith("#") and key in remaining:
+            out.append(f"{key}='{remaining.pop(key)}'")
+        else:
+            out.append(line)
+    out.extend(f"{key}='{value}'" for key, value in remaining.items())
+    path.write_text("\n".join(out) + "\n", encoding="utf-8")
+
+
+def setup_owner(username: str, password: str, path: Path = ENV_FILE) -> None:
+    """Create or replace the owner account in the .env file. Raises ValueError with a message in Malay."""
+    username = (username or "").strip()
+    if not username or any(ch in username for ch in "'\"\n="):
+        raise ValueError("Nama pengguna tidak sah.")
+    problem = password_problem(password)
+    if problem:
+        raise ValueError(problem)
+    write_env_values(path, {"PIRS_ADMIN_USER": username, "PIRS_ADMIN_PASSWORD_HASH": hash_password(password)})
+
+
 if __name__ == "__main__":
     if len(sys.argv) != 2:
-        sys.exit('Usage: python -m database.auth "your-password"')
+        sys.exit('Usage: python -m database.auth "your-password"   (only prints a password hash)\n'
+                 'To create the admin account use: python -m database.setup_admin')
     print(f"PIRS_ADMIN_PASSWORD_HASH={hash_password(sys.argv[1])}")

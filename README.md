@@ -60,12 +60,13 @@ Notes:
 
 ### Admin login
 
-The Admin page needs a password. Create a hash and put it in `.env`:
+The Admin page needs an administrator account. Create it once, in a terminal in the project folder (with the virtual environment active):
 
 ```bash
-python -m database.auth "your-password"
-# copy the PIRS_ADMIN_PASSWORD_HASH=... line it prints into .env
+python -m database.setup_admin
 ```
+
+It asks for a username (press Enter for `admin`) and a password, and saves them in the `.env` file (the password only as a hash). Restart the app, open **Admin**, and log in. Run the command again any time to change the password.
 
 That owner account is always an administrator. It can create more users in the Admin page, with these roles:
 

@@ -17,9 +17,9 @@ LOCKOUT_SECONDS = 30
 st.title("Pentadbir")
 
 if not auth.admin_configured():
-    st.warning("Akses admin belum ditetapkan. Cipta cincangan kata laluan, kemudian letakkannya dalam fail .env "
-               "sebagai PIRS_ADMIN_PASSWORD_HASH (dan PIRS_ADMIN_USER).")
-    st.code('python -m database.auth "kata-laluan-anda"', language="bash")
+    st.warning("Akaun pentadbir belum dicipta. Tutup aplikasi (Ctrl+C), jalankan arahan di bawah dalam terminal "
+               "di folder projek, jawab soalan nama pengguna dan kata laluan, kemudian mulakan aplikasi semula.")
+    st.code("python -m database.setup_admin", language="bash")
     st.stop()
 
 # ---- login ------------------------------------------------------------------------------------

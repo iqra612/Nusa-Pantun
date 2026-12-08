@@ -21,7 +21,7 @@ def _tab_labels(at):
 def test_not_configured_shows_setup_message(temp_db):
     at = _run()
     assert not at.exception
-    assert "belum ditetapkan" in at.warning[0].value
+    assert "belum dicipta" in at.warning[0].value
 
 
 def test_login_form_when_configured(temp_db, monkeypatch):
