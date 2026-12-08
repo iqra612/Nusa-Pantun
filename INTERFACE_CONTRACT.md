@@ -1,6 +1,6 @@
 # INTERFACE CONTRACT — PIRS
 
-This document is the source of truth for interfaces between team modules. Version 0.4 describes the code on the `feature/reader-accounts` branch. Version 0.1 described a plan that was not built.
+This document is the source of truth for interfaces between team modules. Version 0.5 describes the code on the `feature/data-cleanup` branch. Version 0.1 described a plan that was not built.
 
 - **Owner:** Iqra Izz (Project Manager & Lead Systems Analyst)
 - **Schema implementer:** Muhaimin (`database/`)
@@ -91,6 +91,9 @@ reader_saved:  id, reader_id, pantun_id, saved_at   (unique on reader_id + pantu
 | `update_tema(updates: dict[int, str]) -> int` | Set the tema of pantun. |
 | `plan_changes(before, edited, can_verify, can_delete)` | Work out which admin edits a role may apply. Returns `(changes, verified_ids, deleted_ids)`. |
 | `find_duplicates(df) -> DataFrame` | Pantun whose text matches once case and punctuation are ignored. |
+| `plan_duplicate_merges(df) -> list[dict]` | For each duplicate group: keep the oldest id, merge the themes and sources. |
+| `apply_duplicate_merges(plans) -> int` | Carry out the plan; move readers' saved lists and feedback to the kept pantun. |
+| `backup_database() -> Path \| None` | Copy the SQLite database to `data/backups/`. Returns None on PostgreSQL. |
 | `log_audit(username, role, action, target, detail)` | Record an admin action. |
 | `recent_audit(limit) -> DataFrame` | Newest audit entries first. |
 | `create_user`, `get_user`, `list_users`, `set_user_active` | Manage database users. |
@@ -191,7 +194,7 @@ precision at 5 is 0.74 for word similarity only and 0.87 with Sentence-BERT.
 | 4 | Rhyme and syllable checks returned no result for any pantun because verse lines were split wrongly. | Fixed in 0.3 | |
 | 5 | Sentence-BERT is optional. Without it, search quality drops to the word-only figure above. | Works; first use downloads about 470 MB | Aidil |
 | 6 | The `makna` field is empty for all pantun, so search cannot use it yet. | Open: needs writing | Muhaimin |
-| 7 | 5 groups of duplicate pantun remain (10 rows). The Admin data tab lists them. | Open: curator to review | Muhaimin |
+| 7 | 5 groups of duplicate pantun (10 rows) are in the shipped data. The Admin data tab can merge them. | Tool ready: an administrator must run it on each database | Muhaimin |
 
 ---
 
@@ -222,3 +225,4 @@ Defined in `.env.example`. Read with `python-dotenv`.
 | 0.2 | 2026-12-01 | Rewritten to match the code on `main`: `pantun` table, `PantunEngine.search()`, and open gaps | Pending: Iqra Izz, Muhaimin, Aidil Haqkim, Muhammad Nabil |
 | 0.3 | 2026-12-01 | Added users and audit_log tables, roles, new database functions, search quality figures, and updated open items | Pending: Iqra Izz, Muhaimin, Aidil Haqkim, Muhammad Nabil |
 | 0.4 | 2026-12-01 | Added reader accounts: `readers` and `reader_saved` tables and their functions | Pending: Iqra Izz, Muhaimin, Aidil Haqkim, Muhammad Nabil |
+| 0.5 | 2026-12-08 | Duplicate merging and database backup functions; model-based theme suggestions (`ml_engine/tagging.py`) | Pending: Iqra Izz, Muhaimin, Aidil Haqkim, Muhammad Nabil |

@@ -8,7 +8,7 @@ from database import auth, db
 from ml_engine.evaluate import cross_validate
 from ml_engine.lexicon import THEMES
 from ml_engine.rhyme import check_pantun, split_lines
-from ml_engine.tagging import suggest_for_untagged
+from ml_engine.tagging import suggest_for_untagged, suggest_with_model
 from ui import state as S
 
 MAX_FAILED_LOGINS = 5
@@ -142,10 +142,24 @@ if "manage" in tabs:
             locked.append("delete")
         dups = db.find_duplicates(full)
         if len(dups):
+            plans = db.plan_duplicate_merges(full)
             with st.expander(f"Pantun berulang ({dups['group'].nunique()} kumpulan, {len(dups)} baris)"):
-                st.caption("Pantun dengan teks yang sama selepas huruf besar, tanda baca dan jarak diabaikan. "
-                           "Semak dan padam salinan yang tidak perlu menggunakan lajur delete di bawah.")
-                st.dataframe(dups, hide_index=True, width="stretch")
+                st.caption("Pantun dengan teks yang sama selepas huruf besar, tanda baca dan jarak diabaikan. Biasanya pantun "
+                           "yang sama muncul dalam dua buku. Menggabungkan mengekalkan yang paling awal, menambah tema dan "
+                           "sumber salinan ke dalamnya, dan memindahkan pantun simpanan pembaca.")
+                st.dataframe(pd.DataFrame([{"kekalkan": p["keep"], "padam": ", ".join(map(str, p["remove"])),
+                                            "tema selepas gabung": p["tema"], "sumber selepas gabung": p["sumber"]}
+                                           for p in plans]), hide_index=True, width="stretch")
+                if can_delete:
+                    sure = st.checkbox("Saya faham salinan akan dipadam dan sandaran dibuat dahulu", key="dup_sure")
+                    if st.button("Gabungkan pantun berulang", disabled=not sure, key="dup_merge"):
+                        backup = db.backup_database()
+                        merged = db.apply_duplicate_merges(plans)
+                        audit("merge_duplicates", db.audit_ids(p["keep"] for p in plans), f"{merged} salinan digabungkan")
+                        S.refresh_engine()
+                        S.flash(f"{merged} salinan digabungkan." + (f" Sandaran: {backup.name}." if backup else
+                                                                     " Buat sandaran PostgreSQL dengan pg_dump."))
+                        st.rerun()
         edited = st.data_editor(view, hide_index=True, width="stretch", disabled=locked, key="manage_editor")
         st.caption("Hanya pantun yang disahkan muncul dalam carian dan koleksi.")
         if st.button("Simpan perubahan", type="primary"):
@@ -168,7 +182,16 @@ if "tag" in tabs:
         st.write("Cadangan tema untuk pantun yang belum ada tema. Cadangan dibuat daripada senarai perkataan tema dan "
                  "hanya panduan. Semak setiap satu sebelum menerima.")
         full = db.load_pantun(verified_only=False)
-        sug = suggest_for_untagged(full)
+        embedder = S.get_engine().embedder
+        if embedder is not None:
+            sug = suggest_with_model(full, embedder, min_score=0.45)
+            how = ("Disusun mengikut skor gabungan model bahasa dan senarai perkataan. Dalam ujian pada 80 pantun, "
+                   "kira-kira dua pertiga cadangan teratas betul, jadi semak setiap satu.")
+        else:
+            sug = suggest_for_untagged(full)
+            how = ("Model bahasa tidak aktif, jadi hanya senarai perkataan digunakan. Dalam ujian, kira-kira "
+                   "separuh cadangan betul atau kurang. Aktifkan model bahasa untuk cadangan yang lebih baik.")
+        st.caption(how)
         if sug.empty:
             st.info("Tiada cadangan. Semua pantun sudah ada tema, atau tiada perkataan tema yang sepadan.")
         else:
@@ -195,10 +218,11 @@ if "tag" in tabs:
                 elif not updates:
                     st.info("Tiada baris dipilih.")
                 else:
+                    backup = db.backup_database()
                     db.update_tema(updates)
                     audit("tag", db.audit_ids(updates), f"{len(updates)} pantun diberi tema")
                     S.refresh_engine()
-                    st.success(f"{len(updates)} pantun diberi tema.")
+                    S.flash(f"{len(updates)} pantun diberi tema." + (f" Sandaran: {backup.name}." if backup else ""))
                     st.rerun()
 
 if "perf" in tabs:

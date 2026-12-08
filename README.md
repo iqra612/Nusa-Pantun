@@ -87,6 +87,13 @@ Anyone can search without an account. Readers who want to keep a list of favouri
 - There is no e-mail, so a lost password cannot be recovered by the reader. An administrator resets it in Admin, Pengguna tab, Akaun pembaca.
 - A reader can change their password and delete their account and saved list on the **Akaun** page.
 
+### Cleaning up the data (Admin)
+
+- **Urus data → Pantun berulang:** lists pantun that appear twice and merges them (an administrator ticks a box first). The merge keeps the oldest entry and combines the themes and sources.
+- **Cadangan tema:** suggests a theme for pantun that have none. About two thirds of the suggestions are right, so a curator ticks the ones to keep. See [`docs/SEARCH_QUALITY.md`](docs/SEARCH_QUALITY.md).
+- Before the merge or a theme save, the app copies the database to `data/backups/`. These copies are git-ignored. After a merge the search index rebuilds, which takes about a minute with the language model on.
+- With PostgreSQL there is no automatic backup. Run `pg_dump` yourself first.
+
 ### Running the tests
 
 ```bash

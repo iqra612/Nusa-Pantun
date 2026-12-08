@@ -27,3 +27,26 @@ THEME_WORDS = {
 
 THEME_STEMS = {t: {stem(w) for w in words.split()} for t, words in THEME_WORDS.items()}
 THEMES = sorted(THEME_WORDS)
+
+
+# One short sentence per theme. The language model compares each pantun with these (see tagging.py).
+THEME_DESCRIPTIONS = {
+    "budi": "berbudi bahasa, menabur jasa dan membalas budi, berbuat baik, hormat dan sopan",
+    "guru": "menghormati guru, jasa guru mengajar dan mendidik murid",
+    "ilmu": "menuntut ilmu, belajar, rajin membaca, pandai dan berilmu",
+    "keluarga": "kasih sayang ibu bapa dan keluarga, anak, adik beradik",
+    "cinta": "cinta, kasih sayang antara kekasih, jatuh hati",
+    "rindu": "rindu pada kekasih atau kampung halaman yang jauh",
+    "persahabatan": "persahabatan, kawan dan sahabat setia, susah senang bersama",
+    "usaha": "usaha, rajin bekerja, gigih berjaya",
+    "motivasi": "semangat bangkit, tabah menghadapi dugaan dan kegagalan",
+    "agama": "iman, doa, solat, bersyukur kepada Tuhan, takwa",
+    "raya": "hari raya, ketupat, ramadan dan aidilfitri",
+    "maaf": "memohon maaf dan ampun, memaafkan kesalahan",
+    "jenaka": "pantun jenaka, lawak, lucu dan gelak ketawa",
+    "perpaduan": "perpaduan, bersatu padu, cinta tanah air, bangsa dan negara",
+    "alam": "alam sekitar, memelihara kebersihan, sungai, hutan, pokok",
+    "perpisahan": "perpisahan, selamat tinggal, pergi dan bertemu semula",
+    "tahniah": "tahniah, ucapan syabas atas kejayaan dan graduasi",
+    "perkahwinan": "perkahwinan, pengantin, majlis nikah dan kenduri",
+}

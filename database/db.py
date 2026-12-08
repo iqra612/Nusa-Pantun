@@ -425,6 +425,91 @@ def find_duplicates(df: pd.DataFrame) -> pd.DataFrame:
     return out[['group', 'id', 'tajuk', 'teks']].reset_index(drop=True)
 
 
+def _merge_values(values, sep: str, limit: int) -> str:
+    """Join distinct non-empty values (ignoring case), keeping whole items and staying within `limit` characters."""
+    items, seen = [], set()
+    for value in values:
+        parts = [v.strip() for v in str(value or '').split(sep)] if sep == ',' else [str(value or '').strip()]
+        for part in parts:
+            if part and part.casefold() not in seen:
+                seen.add(part.casefold())
+                items.append(part)
+    out = ''
+    for item in items:
+        candidate = item if not out else out + (',' if sep == ',' else sep) + item
+        if len(candidate) > limit:
+            break
+        out = candidate
+    return out
+
+
+def plan_duplicate_merges(df: pd.DataFrame) -> list[dict]:
+    """For each group of duplicate pantun: keep the oldest, add the others' themes and sources to it.
+
+    Returns [{"keep": id, "remove": [ids], "tema": merged themes, "sumber": merged sources}].
+    """
+    dups = find_duplicates(df)
+    if dups.empty:
+        return []
+    full = df.set_index('id')
+    plans = []
+    for _, grp in dups.groupby('group'):
+        ids = sorted(int(i) for i in grp['id'])
+        plans.append({
+            'keep': ids[0], 'remove': ids[1:],
+            'tema': _merge_values([full.loc[i, 'tema'] for i in ids], ',', 200),
+            'sumber': _merge_values([full.loc[i, 'sumber'] for i in ids], ' | ', 300),
+        })
+    return plans
+
+
+def apply_duplicate_merges(plans: list[dict]) -> int:
+    """Carry out plan_duplicate_merges(). Readers' saved lists and feedback move to the kept pantun.
+
+    Returns how many pantun were removed. Back up the database first (backup_database()).
+    """
+    removed = 0
+    meta.create_all(get_engine())  # an older database may not have the reader tables yet
+    with get_engine().begin() as con:
+        for plan in plans:
+            keep = int(plan['keep'])
+            con.execute(update(pantun).where(pantun.c.id == keep).values(tema=plan['tema'], sumber=plan['sumber']))
+            for other in plan['remove']:
+                other = int(other)
+                for row in con.execute(select(reader_saved.c.id, reader_saved.c.reader_id)
+                                       .where(reader_saved.c.pantun_id == other)).all():
+                    has_keep = con.execute(select(reader_saved.c.id).where(
+                        (reader_saved.c.reader_id == row.reader_id) & (reader_saved.c.pantun_id == keep))).first()
+                    if has_keep:
+                        con.execute(delete(reader_saved).where(reader_saved.c.id == row.id))
+                    else:
+                        con.execute(update(reader_saved).where(reader_saved.c.id == row.id).values(pantun_id=keep))
+                con.execute(update(feedback).where(feedback.c.pantun_id == other).values(pantun_id=keep))
+                con.execute(delete(pantun).where(pantun.c.id == other))
+                removed += 1
+    return removed
+
+
+def backup_database() -> Path | None:
+    """Copy the SQLite database to data/backups/ and return the new file. Returns None for PostgreSQL
+    (use pg_dump there)."""
+    import sqlite3
+
+    eng = get_engine()
+    if eng.url.get_backend_name() != 'sqlite' or not eng.url.database:
+        return None
+    folder = Path(eng.url.database).resolve().parent / 'backups'
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / f"pirs_{datetime.now():%Y%m%d_%H%M%S}.db"
+    source, copy = sqlite3.connect(eng.url.database), sqlite3.connect(target)
+    try:
+        source.backup(copy)
+    finally:
+        copy.close()
+        source.close()
+    return target
+
+
 def plan_changes(before: pd.DataFrame, edited: pd.DataFrame, can_verify: bool, can_delete: bool):
     """Work out what an admin edit may change, whatever the browser sent.
 

@@ -7,6 +7,7 @@ venv/
 data/pirs.db
 data/pirs_backup.db
 data/cache/
+data/backups/
 data/full_dataset*
 *.pkl
 *.joblib
