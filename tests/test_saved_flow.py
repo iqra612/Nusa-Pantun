@@ -74,7 +74,7 @@ def _saved_page(ids):
 
 
 def _titles(page):
-    return [m.value for m in page.markdown if "ptitle" in m.value]
+    return [m.value for m in page.markdown if 'class="ptitle"' in m.value]
 
 
 def test_simpanan_filters_and_sorting(temp_db, monkeypatch):

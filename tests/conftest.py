@@ -19,3 +19,9 @@ def temp_db(tmp_path, monkeypatch):
     if db._engine is not None:
         db._engine.dispose()
     db._engine = None
+
+
+@pytest.fixture(autouse=True)
+def no_language_model(monkeypatch):
+    """Tests never load the large Sentence-BERT model (it is slow and not installed on GitHub's runners)."""
+    monkeypatch.setenv("PIRS_USE_DENSE", "0")

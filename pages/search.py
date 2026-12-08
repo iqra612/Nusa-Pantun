@@ -6,6 +6,7 @@ from html import escape
 
 import streamlit as st
 from ui import components as C
+from ui import shell
 from ui import state as S
 
 
@@ -57,12 +58,7 @@ def verse_lines(record):
 
 
 def render_verse(record):
-    lines = verse_lines(record)
-    body = "<br>".join(escape(line) for line in lines)
-    st.markdown(
-        '<div style="line-height:1.85; font-size:1.05rem; padding:0.5rem 0;">'
-        + body + '</div>', unsafe_allow_html=True,
-    )
+    st.markdown(C.verse_block(verse_lines(record), clean_text(record.get("rhyme_label"))), unsafe_allow_html=True)
 
 
 def percentage(record):
@@ -74,11 +70,7 @@ def percentage(record):
 
 
 def render_score(record, bar=False):
-    pct = percentage(record)
-    st.markdown(f"**{pct:.0f}%**")
-    st.caption("Padanan")
-    if bar:
-        st.progress(pct / 100)
+    st.markdown(C.ring_html(percentage(record)), unsafe_allow_html=True)
 
 
 def render_theme(record):
@@ -94,8 +86,7 @@ def share_text(record):
         f"\n\nSumber: {source}" if source else ""
     )
 
-st.title("Carian Pantun")
-st.caption("Cari pantun berdasarkan ayat, perasaan atau maksud anda.")
+shell.page("Carian Pantun", "Cari pantun berdasarkan ayat, perasaan atau maksud anda.", "Carian")
 
 with st.form("search_form", border=False):
     c1, c2 = st.columns([5, 1], vertical_alignment="bottom")

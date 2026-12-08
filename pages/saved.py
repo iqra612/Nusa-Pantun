@@ -2,11 +2,12 @@ import pandas as pd
 import streamlit as st
 
 from ui import components as C
+from ui import shell
 from ui import state as S
 
 SORTS = ["Terbaru disimpan", "Terawal disimpan", "Tajuk A-Z"]
 
-st.title("Pantun Disimpan")
+shell.page("Pantun Disimpan", "Pantun kegemaran anda, di satu tempat.", "Simpanan")
 records = {r["id"]: r for r in S.collection_records()}
 
 # Restore a list saved earlier. Saved pantun only live in this session unless they are downloaded.

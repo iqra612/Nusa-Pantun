@@ -1,9 +1,10 @@
 import streamlit as st
 
 from database import auth, db
+from ui import shell
 from ui import state as S
 
-st.title("Akaun")
+shell.page("Akaun anda", "Urus kata laluan dan simpanan anda.", "Akaun")
 
 reader = S.current_reader()
 if reader is None:

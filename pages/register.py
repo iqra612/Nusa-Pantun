@@ -1,20 +1,21 @@
 import streamlit as st
 
 from database import auth
+from ui import shell
 from ui import state as S
 
-st.title("Daftar akaun")
+shell.page("Daftar akaun", "Akaun percuma untuk menyimpan senarai pantun anda.", "Akaun")
 
 if S.current_reader():
     st.info("Anda sudah log masuk.")
     st.stop()
 
-st.caption("Akaun percuma untuk menyimpan senarai pantun kegemaran anda.")
 st.markdown(
-    "**Maklumat yang disimpan:** nama pengguna, kata laluan (dalam bentuk cincangan, bukan teks asal) dan senarai "
-    "pantun yang anda simpan. Tiada e-mel atau nama sebenar diminta.\n\n"
-    "**Penting:** tanpa e-mel, kata laluan yang hilang tidak boleh dipulihkan sendiri. "
-    "Hubungi pentadbir perpustakaan untuk menetapkan semula kata laluan."
+    '<div class="panel"><p><b>Maklumat yang disimpan:</b> nama pengguna, kata laluan (dalam bentuk cincangan, bukan teks asal) dan senarai '
+    "pantun yang anda simpan. Tiada e-mel atau nama sebenar diminta.</p>"
+    '<p style="margin-top:.7rem"><b>Penting:</b> tanpa e-mel, kata laluan yang hilang tidak boleh dipulihkan sendiri. '
+    "Hubungi pentadbir perpustakaan untuk menetapkan semula kata laluan.</p></div>",
+    unsafe_allow_html=True,
 )
 
 wait = S.login_lock_seconds("reader_register")

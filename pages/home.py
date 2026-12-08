@@ -4,7 +4,7 @@ from ml_engine.lexicon import THEMES
 from ui import hero as H
 from ui import state as S
 
-st.markdown(H.HERO_CSS, unsafe_allow_html=True)
+st.markdown(H.SCENE_CSS + H.HERO_CSS, unsafe_allow_html=True)
 
 mood = H.mood_or_default(st.session_state.get("mood"))
 M = H.MOODS[mood]

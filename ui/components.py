@@ -1,16 +1,42 @@
 """HTML snippets for pantun cards, SHAP bars and chips. All user/corpus text is escaped."""
 from html import escape
 
+from .hero import last_word_span
+
 
 def chips(items, alt=False) -> str:
     cls = "chip alt" if alt else "chip"
     return "".join(f'<span class="{cls}">{escape(str(i))}</span>' for i in items)
 
 
-def pantun_body(rec: dict) -> str:
-    pb = " /<br>".join(escape(l) for l in rec["lines"][:2])
-    mk = " /<br>".join(escape(l) for l in rec["lines"][2:])
+def verse_block(lines, rhyme_label: str = "") -> str:
+    """A verse with the pembayang dimmed and the maksud bright. Rhyming end words are picked out for four-line verses."""
+    lines = [str(l).strip() for l in lines if l and str(l).strip()]
+    half = len(lines) // 2
+    rhymes = len(lines) == 4 and bool(rhyme_label) and rhyme_label != "Tiada rima"
+    kinds = ["ra", "rb", "ra", "rb"]
+
+    def fmt(i: int) -> str:
+        return last_word_span(lines[i], kinds[i]) if rhymes else escape(lines[i])
+
+    pb = "<br>".join(fmt(i) for i in range(half))
+    mk = "<br>".join(fmt(i) for i in range(half, len(lines)))
     return f'<div class="pbody"><span class="pb">{pb}</span><span class="mk">{mk}</span></div>'
+
+
+def pantun_body(rec: dict) -> str:
+    return verse_block(rec["lines"], rec.get("rhyme_label", ""))
+
+
+def ring_html(pct: float) -> str:
+    """A circular match score that fills up when the page loads."""
+    try:
+        value = float(pct)
+    except (TypeError, ValueError):
+        value = 0.0
+    value = 0.0 if value != value else max(0.0, min(100.0, value))  # a missing or NaN score shows as 0
+    return (f'<div class="ringwrap"><div class="ring" style="--v:{value:.0f}"><span>{value:.0f}<small>%</small></span></div>'
+            '<small class="lbl">Padanan</small></div>')
 
 
 def card_html(rec: dict) -> str:

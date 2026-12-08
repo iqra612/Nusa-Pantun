@@ -1,16 +1,15 @@
 import streamlit as st
 
 from database import auth
+from ui import shell
 from ui import state as S
 
-st.title("Log masuk")
+shell.page("Log masuk", "Masuk untuk menyimpan pantun kegemaran dalam akaun anda.", "Akaun")
 
 reader = S.current_reader()
 if reader:
     st.info(f"Anda sudah log masuk sebagai {reader['username']}.")
     st.stop()
-
-st.caption("Log masuk untuk menyimpan pantun kegemaran dalam akaun anda dan melihatnya semula pada lawatan akan datang.")
 
 wait = S.login_lock_seconds("reader_login")
 if wait:

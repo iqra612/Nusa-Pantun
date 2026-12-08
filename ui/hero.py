@@ -148,7 +148,7 @@ def scene_html(mood: str) -> str:
     return f'<div class="scene" style="{mood_vars_css(mood)}">{_SVG}{effects}<div class="vignette"></div></div>'
 
 
-def _last_word_span(line: str, css_class: str) -> str:
+def last_word_span(line: str, css_class: str) -> str:
     """The line with its last word wrapped, so the rhyme can be coloured."""
     match = re.search(r"([A-Za-zÀ-ɏ'-]+)([^A-Za-zÀ-ɏ]*)$", line)
     if not match:
@@ -169,7 +169,7 @@ def verse_html(lines: list[str], rhyme_label: str = "", mood_label: str = "") ->
     rows = []
     for i, line in enumerate(lines):
         kind = classes[i] if len(lines) == 4 else ("pb" if i < len(lines) // 2 else "mk")
-        text = _last_word_span(line, spans[i]) if rhymes else escape(line)
+        text = last_word_span(line, spans[i]) if rhymes else escape(line)
         rows.append(f'<div class="vl {kind}" style="--i:{i}">{text}</div>')
         if len(lines) == 4 and i == 1:
             rows.append('<div class="vsep"><span>maksud</span></div>')
@@ -183,20 +183,8 @@ def pick(results: list[dict], roll: int) -> dict | None:
     return results[roll % len(results)] if results else None
 
 
-HERO_CSS = """
+SCENE_CSS = """
 <style>
-:root{--cta:#dfee74;--cta-ink:#1d2306;}
-.block-container{max-width:none!important;padding:0!important}
-.stMainBlockContainer [data-testid="stElementContainer"]:has(style){display:none}
-/* Streamlit's invisible top bar would otherwise cover the menu pill and swallow its clicks */
-header[data-testid="stHeader"],.stAppToolbar{pointer-events:none}
-header[data-testid="stHeader"] button,header[data-testid="stHeader"] a,header[data-testid="stHeader"] [role="button"]{pointer-events:auto}
-.st-key-hero{position:relative;overflow:hidden;isolation:isolate;min-height:min(94vh,820px);
-  padding:16px clamp(18px,5vw,88px) 44px;gap:1.1rem;color:#fff}
-.st-key-hero > [data-testid="stElementContainer"]:has(.scene){position:absolute;inset:0;z-index:-1;width:100%!important;height:100%}
-.st-key-hero [data-testid="stHorizontalBlock"]:has(.hero-copy){align-items:flex-start}
-.st-key-hero [data-testid="stHorizontalBlock"]:has(.hero-copy) > [data-testid="stColumn"]:last-child{padding-top:clamp(.5rem,6vh,4.2rem)}
-
 /* ---- the scene ---- */
 .scene{position:absolute;inset:0;overflow:hidden;background:#15110f;transition:background .6s}
 .scene .land{position:absolute;inset:0;width:100%;height:100%;animation:breathe 28s ease-in-out infinite alternate}
@@ -227,6 +215,23 @@ header[data-testid="stHeader"] button,header[data-testid="stHeader"] a,header[da
   background-image:repeating-linear-gradient(104deg,transparent 0 22px,rgba(210,225,240,.40) 22px 23px);animation:rain .7s linear infinite}
 .rain.r2{background-size:180px 180px;animation-duration:.5s;opacity:.34}
 @keyframes rain{to{background-position:-60px 260px}}
+@media (prefers-reduced-motion:reduce){.scene *{animation:none!important}}
+</style>
+"""
+
+HERO_CSS = """
+<style>
+:root{--cta:#dfee74;--cta-ink:#1d2306;}
+.block-container{max-width:none!important;padding:0!important}
+.stMainBlockContainer [data-testid="stElementContainer"]:has(style){display:none}
+/* Streamlit's invisible top bar would otherwise cover the menu pill and swallow its clicks */
+header[data-testid="stHeader"],.stAppToolbar{pointer-events:none}
+header[data-testid="stHeader"] button,header[data-testid="stHeader"] a,header[data-testid="stHeader"] [role="button"]{pointer-events:auto}
+.st-key-hero{position:relative;overflow:hidden;isolation:isolate;min-height:min(94vh,820px);
+  padding:16px clamp(18px,5vw,88px) 44px;gap:1.1rem;color:#fff}
+.st-key-hero > [data-testid="stElementContainer"]:has(.scene){position:absolute;inset:0;z-index:-1;width:100%!important;height:100%}
+.st-key-hero [data-testid="stHorizontalBlock"]:has(.hero-copy){align-items:flex-start}
+.st-key-hero [data-testid="stHorizontalBlock"]:has(.hero-copy) > [data-testid="stColumn"]:last-child{padding-top:clamp(.5rem,6vh,4.2rem)}
 
 /* ---- floating menu pill ---- */
 .st-key-hero-nav{background:rgba(248,245,238,.95);backdrop-filter:blur(10px);border-radius:999px;

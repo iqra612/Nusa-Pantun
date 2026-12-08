@@ -4,12 +4,11 @@ import streamlit as st
 
 from database import db
 from ui import components as C
-from ui import dataset as D
+from ui import shell
 from ui import state as S
 
 PAGE_SIZE = 10
-st.title("Koleksi Pantun")
-st.caption("Semua pantun yang disahkan dalam pangkalan data.")
+shell.page("Koleksi Pantun", "Semua pantun yang disahkan dalam pangkalan data.", "Koleksi")
 
 records = S.collection_records()
 if not records:
@@ -66,7 +65,7 @@ for i, r in enumerate(rows[(page - 1) * PAGE_SIZE: page * PAGE_SIZE]):
     with cols[i % 2]:
         with st.container(border=True, key=f"card-c{r['id']}"):
             head = f'<div class="ptitle">{escape(r["tajuk"])}</div>' if r["tajuk"] else ""
-            st.markdown(head + C.chips(r["tema"]) + D.verse_html(r["lines"]), unsafe_allow_html=True)
+            st.markdown(head + C.chips(r["tema"]) + C.verse_block(r["lines"], r.get("rhyme_label", "")), unsafe_allow_html=True)
             st.caption(f"Sumber: {r['sumber']}")
             st.button("Buang dari simpanan" if r["id"] in saved else "Simpan", key=f"cs_{r['id']}",
                       icon=":material/bookmark:", on_click=S.toggle_saved, args=(r["id"],))
