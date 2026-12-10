@@ -15,6 +15,7 @@ from ui import theme  # noqa: E402  (must come after set_page_config)
 from ui.state import app_version, current_reader, get_engine, saved_ids  # noqa: E402
 
 theme.inject_css()
+theme.inject_mood(st.session_state.get("mood"))
 get_engine()  # warm the search engine before the sidebar is drawn
 reader = current_reader()
 theme.sidebar_profile(reader["username"] if reader else "Tetamu", "Pembaca" if reader else "Belum log masuk",

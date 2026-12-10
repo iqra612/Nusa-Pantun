@@ -61,11 +61,18 @@ margin-right:.5rem;}
 
 /* ---- sidebar: a floating glass panel over the full-screen background ---- */
 html,body,[data-testid="stAppViewContainer"]{background:transparent!important;}
-.stApp{background:radial-gradient(900px 600px at 8% 10%,#6b4a8f 0%,transparent 60%),radial-gradient(800px 600px at 10% 90%,#c9735f 0%,transparent 60%),#2a1f33;}
+@property --sky-top{syntax:"<color>";inherits:true;initial-value:#2b2233}
+@property --sky-mid{syntax:"<color>";inherits:true;initial-value:#8a5a56}
+@property --sky-low{syntax:"<color>";inherits:true;initial-value:#e9a46a}
+@property --m3{syntax:"<color>";inherits:true;initial-value:#221a22}
+:root{transition:--sky-top .9s ease,--sky-mid .9s ease,--sky-low .9s ease,--m3 .9s ease}
+.stApp{background:radial-gradient(380px 640px at 0% 12%,color-mix(in srgb,var(--sky-mid) 80%,transparent),transparent 65%),
+radial-gradient(380px 700px at 0% 96%,color-mix(in srgb,var(--sky-low) 70%,transparent),transparent 62%),
+linear-gradient(180deg,var(--sky-top),var(--m3));background-attachment:fixed;}
 [data-testid="stSidebar"]{background:transparent!important;border:0!important;box-shadow:none!important;}
 [data-testid="stSidebar"]>div:first-child{background:transparent!important;}
 [data-testid="stSidebarContent"]{margin:14px 0 14px 14px;height:calc(100% - 28px)!important;border-radius:28px;display:flex;flex-direction:column;
-background:linear-gradient(160deg,rgba(255,255,255,.20),rgba(255,255,255,.07) 55%,rgba(255,255,255,.12));
+background:linear-gradient(165deg,color-mix(in srgb,var(--sky-mid) 46%,rgba(255,255,255,.16)),color-mix(in srgb,var(--sky-top) 40%,rgba(255,255,255,.04)) 55%,color-mix(in srgb,var(--sky-low) 42%,rgba(255,255,255,.08)));
 backdrop-filter:blur(26px) saturate(1.5);-webkit-backdrop-filter:blur(26px) saturate(1.5);
 border:1px solid rgba(255,255,255,.30);box-shadow:0 24px 60px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.35);animation:sbIn .6s ease both;}
 @keyframes sbIn{from{opacity:0;transform:translateX(-16px)}to{opacity:1;transform:none}}
@@ -92,7 +99,7 @@ background:conic-gradient(from 200deg,#dfee74,#8fd0b0,#c9a8ff,#dfee74);box-shado
 .sb-av{width:2.4rem;height:2.4rem;border-radius:50%;display:grid;place-items:center;font-weight:700;color:#1d2306!important;background:linear-gradient(135deg,#dfee74,#8fd0b0);flex:none;}
 .sb-me b{display:block;font-size:.95rem;color:#fff!important;}.sb-me span{font-size:.75rem;color:rgba(247,241,230,.65)!important;}
 .st-key-sb_profile [data-testid="stCaptionContainer"]{margin-top:.4rem;}.st-key-sb_profile [data-testid="stCaptionContainer"] *{font-size:.72rem;color:rgba(247,241,230,.6)!important;}
-@media (max-width:768px){[data-testid="stSidebarContent"]{background:rgba(30,22,38,.88);}}
+@media (max-width:768px){[data-testid="stSidebarContent"]{background:color-mix(in srgb,var(--sky-top) 92%,#000);}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;}}
 </style>
 """
@@ -107,6 +114,13 @@ def sidebar_brand(info: str = "") -> None:
         st.logo(str(LOGO))
     if info:
         st.sidebar.caption(info)
+
+
+def inject_mood(mood=None) -> None:
+    """Colour the page background and sidebar with the mood chosen on the home page."""
+    from ui import hero as H
+
+    st.markdown(f"<style>:root{{{H.mood_vars_css(mood)}}}</style>", unsafe_allow_html=True)
 
 
 def sidebar_profile(name: str, role: str, detail: str) -> None:

@@ -94,15 +94,17 @@ with st.container(key="hero"):
                     search(" ".join(verse["lines"][2:]) or " ".join(verse["lines"]))
 
 with st.container(key="home-body"):
-    st.markdown('<p class="note" style="margin:0 0 .5rem">Cuba carian ini</p>', unsafe_allow_html=True)
+    st.markdown('<span class="sec-eyebrow">Mula di sini</span><h2 class="sec-title">Cuba carian ini</h2>',
+                unsafe_allow_html=True)
     examples = ["Saya rindu seseorang", "Semangat untuk bangkit", "Menghargai jasa sahabat"]
     for col, text in zip(st.columns(len(examples)), examples):
-        if col.button(text, key=f"ex_{text}", width="stretch"):
+        if col.button(text, key=f"ex_{text}", icon=":material/auto_awesome:", width="stretch"):
             search(text)
 
-    st.markdown('<h3 style="margin-top:2.2rem">Terokai mengikut tema</h3>', unsafe_allow_html=True)
+    st.markdown('<span class="sec-eyebrow" style="margin-top:2.6rem">Koleksi</span>'
+                '<h2 class="sec-title">Terokai mengikut tema</h2>', unsafe_allow_html=True)
     featured = ["budi", "cinta", "rindu", "motivasi", "persahabatan", "raya"]
     for col, theme in zip(st.columns(len(featured)), featured):
-        if col.button(theme.capitalize(), key=f"th_{theme}", width="stretch"):
+        if col.button(theme.capitalize(), key=f"th_{theme}", icon=":material/sell:", width="stretch"):
             st.session_state["filter_tema"] = theme
             st.switch_page("pages/collection.py")
