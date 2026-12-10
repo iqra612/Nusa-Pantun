@@ -9,12 +9,13 @@ from ml_engine.evaluate import cross_validate
 from ml_engine.lexicon import THEMES
 from ml_engine.rhyme import check_pantun, split_lines
 from ml_engine.tagging import suggest_for_untagged, suggest_with_model
+from ui import admin_dash as D
 from ui import state as S
 
 MAX_FAILED_LOGINS = 5
 LOCKOUT_SECONDS = 30
 
-st.title("Pentadbir")
+st.markdown(D.CSS, unsafe_allow_html=True)
 
 if not auth.admin_configured():
     st.warning("Akaun pentadbir belum dicipta. Tutup aplikasi (Ctrl+C), jalankan arahan di bawah dalam terminal "
@@ -26,25 +27,27 @@ if not auth.admin_configured():
 user = st.session_state.get("user")
 if not user:
     locked_until = st.session_state.get("login_locked_until", 0.0)
-    if time.time() < locked_until:
-        st.error(f"Terlalu banyak cubaan gagal. Cuba lagi dalam {int(locked_until - time.time()) + 1} saat.")
-        st.stop()
-    with st.form("login", border=True):
-        name = st.text_input("Nama pengguna")
-        pw = st.text_input("Kata laluan", type="password")
-        if st.form_submit_button("Log masuk", type="primary"):
-            found = auth.login(name, pw)
-            if found:
-                st.session_state["user"] = found
-                st.session_state["failed_logins"] = 0
-                db.log_audit(found["username"], found["role"], "login")
-                st.rerun()
-            else:
-                st.session_state["failed_logins"] = st.session_state.get("failed_logins", 0) + 1
-                if st.session_state["failed_logins"] >= MAX_FAILED_LOGINS:
-                    st.session_state["login_locked_until"] = time.time() + LOCKOUT_SECONDS
+    with st.container(key="adc_login"):
+        st.markdown(D.login_html(), unsafe_allow_html=True)
+        if time.time() < locked_until:
+            st.error(f"Terlalu banyak cubaan gagal. Cuba lagi dalam {int(locked_until - time.time()) + 1} saat.")
+            st.stop()
+        with st.form("login", border=False):
+            name = st.text_input("Nama pengguna")
+            pw = st.text_input("Kata laluan", type="password")
+            if st.form_submit_button("Log masuk", type="primary", width="stretch"):
+                found = auth.login(name, pw)
+                if found:
+                    st.session_state["user"] = found
                     st.session_state["failed_logins"] = 0
-                st.error("Nama pengguna atau kata laluan tidak betul.")
+                    db.log_audit(found["username"], found["role"], "login")
+                    st.rerun()
+                else:
+                    st.session_state["failed_logins"] = st.session_state.get("failed_logins", 0) + 1
+                    if st.session_state["failed_logins"] >= MAX_FAILED_LOGINS:
+                        st.session_state["login_locked_until"] = time.time() + LOCKOUT_SECONDS
+                        st.session_state["failed_logins"] = 0
+                    st.error("Nama pengguna atau kata laluan tidak betul.")
     st.stop()
 
 role = user["role"]
@@ -55,28 +58,62 @@ def audit(action: str, target: str = "", detail: str = "") -> None:
     db.log_audit(actor, role, action, target, detail)
 
 
-top = st.columns([5, 1])
-top[0].caption(f"Log masuk sebagai {actor} ({auth.ROLES[role]['label']}).")
-if top[1].button("Log keluar"):
+# ---- header and navigation (only sections this role may use; checked again on the server below) ---
+head = st.columns([6, 1], vertical_alignment="bottom")
+head[0].markdown(D.header_html(actor, role), unsafe_allow_html=True)
+if head[1].button("Log keluar", width="stretch"):
     audit("logout")
     st.session_state["user"] = None
     st.rerun()
 
-# ---- tabs shown depend on the role -------------------------------------------------------------
-wanted = [
-    ("add", "Tambah pantun", auth.can(role, "add") or auth.can(role, "import")),
-    ("manage", "Urus data", auth.can(role, "verify") or auth.can(role, "delete")),
-    ("tag", "Cadangan tema", auth.can(role, "tag")),
-    ("perf", "Prestasi", auth.can(role, "evaluate")),
-    ("use", "Penggunaan", auth.can(role, "usage")),
-    ("users", "Pengguna", auth.can(role, "users")),
-    ("audit", "Log audit", auth.can(role, "audit")),
-]
-shown = [(key, label) for key, label, ok in wanted if ok]
-tabs = dict(zip([k for k, _ in shown], st.tabs([label for _, label in shown])))
+allowed = D.sections_for(role)
+if st.session_state.get("admin_section") not in allowed:
+    st.session_state["admin_section"] = "ringkasan"
 
-if "add" in tabs:
-    with tabs["add"]:
+
+def go(key: str) -> None:
+    st.session_state["admin_section"] = key
+
+
+picked = st.pills("Bahagian", allowed, format_func=D.LABELS.get, key="admin_section", label_visibility="collapsed")
+section = picked if picked in allowed else "ringkasan"
+
+if section == "ringkasan":
+    ov = db.admin_overview()
+    days = db.searches_by_day(7)
+    c1, c2, c3 = st.columns(3)
+    with c1, st.container(key="adc_queue"):
+        st.markdown(D.queue_html(db.untagged_sample(3), ov["untagged"]), unsafe_allow_html=True)
+        if "manage" in allowed:
+            st.button("Urus data", key="go_manage", on_click=go, args=("manage",))
+    with c2, st.container(key="adc_insight"):
+        st.markdown(D.insight_html(ov["untagged"], ov["total"]), unsafe_allow_html=True)
+        if "tag" in allowed:
+            st.button("Semak cadangan", key="go_tag", type="primary", on_click=go, args=("tag",))
+    with c3, st.container(key="adc_usage"):
+        if auth.can(role, "usage"):
+            st.markdown(D.usage_html(days, {}), unsafe_allow_html=True)
+            st.button("Lihat penggunaan", key="go_use", on_click=go, args=("use",))
+        else:
+            st.markdown('<div class="ad-kicker">Peranan anda</div><p class="ad-lead">'
+                        + D.escape(auth.ROLES[role]["label"]) + ': ' + D.escape(", ".join(sorted(auth.ROLES[role]["can"])))
+                        + ".</p>", unsafe_allow_html=True)
+    st.markdown(D.kpi_html([("Jumlah pantun", ov["total"]), ("Disahkan", ov["verified"]),
+                            ("Belum disahkan", ov["unverified"]), ("Belum bertema", ov["untagged"]),
+                            ("Pembaca", ov["readers"]), ("Simpanan pembaca", ov["saved"])]), unsafe_allow_html=True)
+    c4, c5 = st.columns(2)
+    with c4, st.container(key="adc_act"):
+        own = not auth.can(role, "audit")
+        st.markdown(D.activity_html(db.recent_audit(6, actor=actor if own else None), own), unsafe_allow_html=True)
+    with c5, st.container(key="adc_search"):
+        if auth.can(role, "usage"):
+            st.markdown(D.searches_html(db.recent_searches(6), db.SUCCESS_PCT), unsafe_allow_html=True)
+        else:
+            st.markdown('<div class="ad-kicker">Petua</div><p class="ad-lead">Pantun yang belum disahkan tidak muncul dalam '
+                        'carian. Gunakan bahagian di atas untuk bekerja.</p>', unsafe_allow_html=True)
+
+if section == "add":
+    with st.container(key="adp_add"):
         if auth.can(role, "add"):
             with st.form("add_pantun"):
                 tajuk = st.text_input("Tajuk")
@@ -128,10 +165,10 @@ if "add" in tabs:
                             n = db.bulk_add(df)
                             audit("import_csv", up.name[:100], f"{n} pantun")
                             S.refresh_engine()
-                            st.success(f"{n} pantun diimport. Sahkan di tab Urus data supaya muncul dalam carian.")
+                            st.success(f"{n} pantun diimport. Sahkan di bahagian Urus data supaya muncul dalam carian.")
 
-if "manage" in tabs:
-    with tabs["manage"]:
+if section == "manage":
+    with st.container(key="adp_manage"):
         can_verify, can_delete = auth.can(role, "verify"), auth.can(role, "delete")
         full = db.load_pantun(verified_only=False)
         view = full[["id", "tajuk", "tema", "era", "sumber", "lesen", "verified"]].assign(delete=False)
@@ -177,8 +214,8 @@ if "manage" in tabs:
             S.refresh_engine()
             st.success("Indeks akan dibina semula pada carian seterusnya.")
 
-if "tag" in tabs:
-    with tabs["tag"]:
+if section == "tag":
+    with st.container(key="adp_tag"):
         st.write("Cadangan tema untuk pantun yang belum ada tema. Cadangan dibuat daripada senarai perkataan tema dan "
                  "hanya panduan. Semak setiap satu sebelum menerima.")
         full = db.load_pantun(verified_only=False)
@@ -225,8 +262,8 @@ if "tag" in tabs:
                     S.flash(f"{len(updates)} pantun diberi tema." + (f" Sandaran: {backup.name}." if backup else ""))
                     st.rerun()
 
-if "perf" in tabs:
-    with tabs["perf"]:
+if section == "perf":
+    with st.container(key="adp_perf"):
         st.write("Penilaian menggunakan pengesahan silang mengikut query: model dilatih pada sebahagian query dan diuji "
                  "pada query yang tidak pernah dilihat. Garis dasar ialah kesamaan TF-IDF sahaja.")
         st.caption("Dalam pengujian dengan 23 query, melatih penyusun menjadi lebih buruk daripada tidak melatih. "
@@ -245,8 +282,8 @@ if "perf" in tabs:
             }).round(3))
             st.caption(f"{res['n_queries']} query. Gunakan label daripada pakar bahasa untuk laporan sebenar.")
 
-if "use" in tabs:
-    with tabs["use"]:
+if section == "use":
+    with st.container(key="adp_use"):
         s = db.usage_stats()
         m1, m2, m3, m4 = st.columns(4)
         m1.metric("Jumlah carian", s["searches"])
@@ -260,8 +297,8 @@ if "use" in tabs:
                            "search_log.csv", "text/csv")
         st.caption("Log hanya menyimpan ayat carian, masa dan skor. Tiada pengenalan pengguna.")
 
-if "users" in tabs:
-    with tabs["users"]:
+if section == "users":
+    with st.container(key="adp_users"):
         st.write("Akaun pemilik ditetapkan dalam fail .env dan sentiasa pentadbir. Akaun lain disimpan dalam pangkalan data.")
         st.table(pd.DataFrame({"Peranan": [v["label"] for v in auth.ROLES.values()],
                                "Boleh": [", ".join(sorted(v["can"])) for v in auth.ROLES.values()]}))
@@ -294,8 +331,8 @@ if "users" in tabs:
                 audit("deactivate_user" if active_now else "activate_user", pick)
                 st.rerun()
 
-if "users" in tabs:
-    with tabs["users"]:
+if section == "users":
+    with st.container(key="adp_readers"):
         st.subheader("Akaun pembaca")
         st.caption("Pembaca ialah pengguna biasa yang mendaftar untuk menyimpan pantun. Mereka tidak boleh masuk ke halaman ini. "
                    "Tanpa e-mel, kata laluan yang hilang hanya boleh ditetapkan semula di sini.")
@@ -328,8 +365,8 @@ if "users" in tabs:
                     audit("delete_reader", pick_reader)
                     st.rerun()
 
-if "audit" in tabs:
-    with tabs["audit"]:
+if section == "audit":
+    with st.container(key="adp_audit"):
         log = db.recent_audit(500)
         st.caption("500 tindakan terkini. Log tidak menyimpan kata laluan.")
         st.dataframe(log, hide_index=True, width="stretch")

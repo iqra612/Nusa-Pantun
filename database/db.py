@@ -561,9 +561,13 @@ def log_audit(username: str, role: str, action: str, target: str = '', detail: s
                                              action=action[:60], target=str(target)[:200], detail=detail[:2000]))
 
 
-def recent_audit(limit: int = 200) -> pd.DataFrame:
+def recent_audit(limit: int = 200, actor: str | None = None) -> pd.DataFrame:
+    """Newest admin actions first. With `actor`, only that person's own actions."""
+    q = select(audit_log).order_by(audit_log.c.id.desc()).limit(limit)
+    if actor:
+        q = q.where(audit_log.c.username == actor)
     with get_engine().connect() as con:
-        return pd.read_sql(select(audit_log).order_by(audit_log.c.id.desc()).limit(limit), con)
+        return pd.read_sql(q, con)
 
 
 def create_user(username: str, password_hash: str, role: str) -> None:
@@ -677,6 +681,58 @@ def reader_remove_saved(reader_id: int, pantun_id: int) -> None:
     with get_engine().begin() as con:
         con.execute(delete(reader_saved).where(
             (reader_saved.c.reader_id == int(reader_id)) & (reader_saved.c.pantun_id == int(pantun_id))))
+
+
+def _untagged_clause():
+    from sqlalchemy import or_
+
+    return or_(pantun.c.tema.is_(None), func.trim(pantun.c.tema) == '')
+
+
+def admin_overview() -> dict:
+    """The headline numbers for the Admin dashboard. Cheap counts only."""
+    with get_engine().connect() as con:
+        def count(table, *where):
+            q = select(func.count()).select_from(table)
+            for w in where:
+                q = q.where(w)
+            return int(con.execute(q).scalar() or 0)
+
+        total = count(pantun)
+        verified = count(pantun, pantun.c.verified.is_(True))
+        return {'total': total, 'verified': verified, 'unverified': total - verified,
+                'untagged': count(pantun, _untagged_clause()), 'readers': count(readers),
+                'saved': count(reader_saved), 'staff': count(users)}
+
+
+def untagged_sample(limit: int = 3) -> list[dict]:
+    """Pantun that still need a theme, newest first. Used for the work queue on the dashboard."""
+    q = (select(pantun.c.id, pantun.c.tajuk, pantun.c.pembayang, pantun.c.maksud, pantun.c.makna, pantun.c.tema,
+                pantun.c.era, pantun.c.sumber, pantun.c.verified)
+         .where(_untagged_clause()).order_by(pantun.c.id.desc()).limit(limit))
+    with get_engine().connect() as con:
+        return [dict(r) for r in con.execute(q).mappings().all()]
+
+
+def recent_searches(limit: int = 6) -> pd.DataFrame:
+    with get_engine().connect() as con:
+        return pd.read_sql(select(search_log).order_by(search_log.c.id.desc()).limit(limit), con)
+
+
+def searches_by_day(days: int = 7) -> list[dict]:
+    """One entry per day for the last `days` days, oldest first: {"day", "total", "ok"} (ok = top match at least SUCCESS_PCT)."""
+    from datetime import timedelta
+
+    today = _now().date()
+    first = today - timedelta(days=days - 1)
+    with get_engine().connect() as con:
+        logs = pd.read_sql(select(search_log.c.ts, search_log.c.top_pct).where(search_log.c.ts >= datetime(first.year, first.month, first.day)), con)
+    out = []
+    for i in range(days):
+        day = first + timedelta(days=i)
+        rows = logs[pd.to_datetime(logs['ts']).dt.date == day] if len(logs) else logs
+        out.append({'day': day, 'total': int(len(rows)), 'ok': int((rows['top_pct'].fillna(0) >= SUCCESS_PCT).sum()) if len(rows) else 0})
+    return out
 
 
 def usage_stats() -> dict:

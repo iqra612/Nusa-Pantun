@@ -94,6 +94,7 @@ def _admin(role, monkeypatch):
     monkeypatch.setenv("PIRS_USE_DENSE", "0")
     at = AppTest.from_file(ADMIN, default_timeout=120)
     at.session_state["user"] = {"username": "tester", "role": role}
+    at.session_state["admin_section"] = "manage"
     return at.run()
 
 

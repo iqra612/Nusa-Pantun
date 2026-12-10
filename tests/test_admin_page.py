@@ -15,7 +15,9 @@ def _run(user=None):
 
 
 def _tab_labels(at):
-    return [t.label for t in at.tabs]
+    """Menu entries of the section picker, without the overview that everyone gets."""
+    pills = [g for g in at.button_group if g.key == "admin_section"][0]
+    return [o for o in pills.options if o != "Ringkasan"]
 
 
 def test_not_configured_shows_setup_message(temp_db):
@@ -74,3 +76,51 @@ def test_admin_sees_all_tabs(temp_db, monkeypatch):
     at = _run({"username": "a", "role": "admin"})
     assert not at.exception
     assert _tab_labels(at) == ["Tambah pantun", "Urus data", "Cadangan tema", "Prestasi", "Penggunaan", "Pengguna", "Log audit"]
+
+
+def test_a_section_the_role_may_not_open_is_ignored(temp_db, monkeypatch):
+    monkeypatch.setenv("PIRS_ADMIN_PASSWORD_HASH", auth.hash_password("x" * 10))
+    at = AppTest.from_file(PAGE, default_timeout=60)
+    at.session_state["user"] = {"username": "u", "role": "pemuat_naik"}
+    at.session_state["admin_section"] = "users"
+    at.run()
+    assert not at.exception
+    assert at.session_state["admin_section"] == "ringkasan"
+    assert not at.dataframe
+
+
+def test_every_section_renders_for_the_admin(temp_db, monkeypatch):
+    monkeypatch.setenv("PIRS_ADMIN_PASSWORD_HASH", auth.hash_password("x" * 10))
+    for key in ["ringkasan", "add", "manage", "tag", "perf", "use", "users", "audit"]:
+        at = AppTest.from_file(PAGE, default_timeout=90)
+        at.session_state["user"] = {"username": "a", "role": "admin"}
+        at.session_state["admin_section"] = key
+        at.run()
+        assert not at.exception, key
+
+
+def test_dashboard_helpers():
+    from datetime import date, datetime
+
+    from ui import admin_dash as D
+
+    assert D.greeting(datetime(2026, 1, 1, 8)) == "Selamat pagi"
+    assert D.greeting(datetime(2026, 1, 1, 16)) == "Selamat petang"
+    assert D.greeting(datetime(2026, 1, 1, 22)) == "Selamat malam"
+    assert D.short_date(date(2026, 12, 10)) == "Khamis, 10 Dis 2026"
+    assert D.initials("iqra_izz") == "II" and D.initials("") == "?"
+    assert D.sections_for("pemuat_naik") == ["ringkasan", "add"]
+    assert "audit" in D.sections_for("admin") and "audit" not in D.sections_for("kurator")
+    assert "http" not in D.CSS and "@import" not in D.CSS
+    assert "pg-banner" not in D.CSS and "--cta" not in D.CSS
+
+
+def test_dashboard_html_escapes_user_text():
+    import pandas as pd
+
+    from ui import admin_dash as D
+
+    log = pd.DataFrame({"query": ["<script>alert(1)</script>"], "n_results": [3], "top_pct": [80.0]})
+    assert "<script>" not in D.searches_html(log, 50)
+    html = D.queue_html([{"id": 1, "tajuk": "<b>x</b>", "pembayang": "a", "maksud": "b", "verified": False}], 1)
+    assert "<b>x</b>" not in html
