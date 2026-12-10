@@ -13,13 +13,9 @@ CSS = """
 html,body,[data-testid="stAppViewContainer"]{background:var(--bg);color:var(--ink);}
 [data-testid="stHeader"]{background:transparent;}
 .block-container{max-width:1120px;padding-top:2.2rem;padding-bottom:4rem;}
-[data-testid="stSidebar"]{background:var(--soft);border-right:1px solid var(--line);}
-[data-testid="stSidebar"] *{color:var(--ink)!important;}
 textarea::placeholder,input::placeholder{color:#6B6655!important;opacity:1!important;}
 [data-baseweb="select"] *{color:var(--ink)!important;}
 [data-testid="stWidgetLabel"],[data-testid="stWidgetLabel"] *,[data-testid="stWidgetLabel"] label{color:var(--ink)!important;opacity:1!important;}
-[data-testid="stSidebar"] [data-testid="stSidebarNavLink"][aria-current="page"],
-[data-testid="stSidebar"] [data-testid="stSidebarNavLink"][aria-current="page"] *{color:var(--green)!important;font-weight:600;}
 h1,h2,h3,.serif{font-family:var(--serif);color:var(--green);letter-spacing:-.01em;font-weight:600;}
 .hero{text-align:center;padding:2.2rem 0 1.2rem;}
 .hero h1{font-size:clamp(2.2rem,5vw,3.6rem);line-height:1.08;margin:0 0 .8rem;}
@@ -62,6 +58,41 @@ margin-right:.5rem;}
 .empty{border:1px dashed var(--line);border-radius:14px;text-align:center;padding:2.5rem 1rem;color:var(--muted);}
 .empty .serif{font-size:1.3rem;display:block;margin-bottom:.3rem;}
 @media (max-width:640px){.shap-label{flex-basis:6.5rem;}.pct{font-size:1.5rem;}}
+
+/* ---- sidebar: a floating glass panel over the full-screen background ---- */
+html,body,[data-testid="stAppViewContainer"]{background:transparent!important;}
+.stApp{background:radial-gradient(900px 600px at 8% 10%,#6b4a8f 0%,transparent 60%),radial-gradient(800px 600px at 10% 90%,#c9735f 0%,transparent 60%),#2a1f33;}
+[data-testid="stSidebar"]{background:transparent!important;border:0!important;box-shadow:none!important;}
+[data-testid="stSidebar"]>div:first-child{background:transparent!important;}
+[data-testid="stSidebarContent"]{margin:14px 0 14px 14px;height:calc(100% - 28px)!important;border-radius:28px;display:flex;flex-direction:column;
+background:linear-gradient(160deg,rgba(255,255,255,.20),rgba(255,255,255,.07) 55%,rgba(255,255,255,.12));
+backdrop-filter:blur(26px) saturate(1.5);-webkit-backdrop-filter:blur(26px) saturate(1.5);
+border:1px solid rgba(255,255,255,.30);box-shadow:0 24px 60px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.35);animation:sbIn .6s ease both;}
+@keyframes sbIn{from{opacity:0;transform:translateX(-16px)}to{opacity:1;transform:none}}
+[data-testid="stSidebar"] *{color:#f7f1e6!important;}
+[data-testid="stSidebarHeader"]{padding:1.3rem 1.3rem .4rem;align-items:center;}
+[data-testid="stSidebarHeader"]::before{content:"PIRS";font-size:1.35rem;font-weight:700;letter-spacing:.03em;color:#fff;padding-left:2.7rem;position:relative;flex:1;}
+[data-testid="stSidebarHeader"]::after{content:"";position:absolute;left:1.3rem;top:1.35rem;width:2rem;height:2rem;border-radius:11px;
+background:conic-gradient(from 200deg,#dfee74,#8fd0b0,#c9a8ff,#dfee74);box-shadow:0 4px 14px rgba(223,238,116,.35);}
+[data-testid="stSidebarCollapseButton"] button{border-radius:12px;background:rgba(255,255,255,.12)!important;transition:background .2s;}
+[data-testid="stSidebarCollapseButton"] button:hover{background:rgba(255,255,255,.26)!important;}
+[data-testid="stSidebarNav"]{padding:.4rem .7rem;}
+[data-testid="stNavSectionHeader"]{padding:1rem .8rem .3rem;}
+[data-testid="stNavSectionHeader"] *{font-size:.72rem!important;letter-spacing:.1em;text-transform:uppercase;color:rgba(247,241,230,.55)!important;font-weight:600;}
+[data-testid="stSidebarNavLink"]{border-radius:14px;padding:.55rem .8rem;margin:2px 0;border:1px solid transparent;transition:background .2s,transform .2s,border-color .2s;}
+[data-testid="stSidebarNavLink"]:hover{background:rgba(255,255,255,.14);transform:translateX(4px);}
+[data-testid="stSidebarNavLink"] [data-testid="stIconMaterial"]{opacity:.85;transition:transform .2s;}
+[data-testid="stSidebarNavLink"]:hover [data-testid="stIconMaterial"]{transform:scale(1.15);}
+[data-testid="stSidebarNavLink"][aria-current="page"]{background:rgba(255,255,255,.26);border-color:rgba(255,255,255,.34);box-shadow:0 8px 20px rgba(0,0,0,.18),inset 0 1px 0 rgba(255,255,255,.4);}
+[data-testid="stSidebarNavLink"][aria-current="page"] *{color:#fff!important;font-weight:600;}
+[data-testid="stSidebarUserContent"]{margin-top:auto;padding:.6rem .9rem 1rem;}
+.st-key-sb_profile{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.22);border-radius:20px;padding:.7rem .8rem;transition:background .2s,transform .2s;}
+.st-key-sb_profile:hover{background:rgba(255,255,255,.2);transform:translateY(-2px);}
+.sb-me{display:flex;gap:.7rem;align-items:center;}
+.sb-av{width:2.4rem;height:2.4rem;border-radius:50%;display:grid;place-items:center;font-weight:700;color:#1d2306!important;background:linear-gradient(135deg,#dfee74,#8fd0b0);flex:none;}
+.sb-me b{display:block;font-size:.95rem;color:#fff!important;}.sb-me span{font-size:.75rem;color:rgba(247,241,230,.65)!important;}
+.st-key-sb_profile [data-testid="stCaptionContainer"]{margin-top:.4rem;}.st-key-sb_profile [data-testid="stCaptionContainer"] *{font-size:.72rem;color:rgba(247,241,230,.6)!important;}
+@media (max-width:768px){[data-testid="stSidebarContent"]{background:rgba(30,22,38,.88);}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;}}
 </style>
 """
@@ -76,3 +107,14 @@ def sidebar_brand(info: str = "") -> None:
         st.logo(str(LOGO))
     if info:
         st.sidebar.caption(info)
+
+
+def sidebar_profile(name: str, role: str, detail: str) -> None:
+    """The card at the bottom of the sidebar: who is signed in, and a small status line."""
+    from html import escape
+
+    initial = (name.strip()[:1] or "?").upper()
+    with st.sidebar.container(key="sb_profile"):
+        st.markdown(f'<div class="sb-me"><div class="sb-av">{escape(initial)}</div>'
+                    f'<div><b>{escape(name)}</b><span>{escape(role)}</span></div></div>', unsafe_allow_html=True)
+        st.caption(detail)

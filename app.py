@@ -15,10 +15,11 @@ from ui import theme  # noqa: E402  (must come after set_page_config)
 from ui.state import app_version, current_reader, get_engine, saved_ids  # noqa: E402
 
 theme.inject_css()
-theme.sidebar_brand(f"Prototaip. {get_engine().mode()['corpus']} pantun dalam koleksi.")
+get_engine()  # warm the search engine before the sidebar is drawn
 reader = current_reader()
-st.sidebar.caption((f"Akaun: {reader['username']}. " if reader else "Tetamu. ")
-                   + f"Disimpan: {len(saved_ids())} pantun. Versi: {app_version()}")
+theme.sidebar_profile(reader["username"] if reader else "Tetamu", "Pembaca" if reader else "Belum log masuk",
+                      (f"Akaun: {reader['username']}. " if reader else "Tetamu. ")
+                      + f"Disimpan: {len(saved_ids())} pantun. Versi: {app_version()}")
 if message := st.session_state.pop("flash", None):
     st.toast(message)
 
